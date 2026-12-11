@@ -156,12 +156,25 @@ app.post('/api/trips/:id/sms', staffOnly, route(async (req,res)=>{
  if(!response.ok) {await pool.query('UPDATE sms_messages SET status=? WHERE external_id=?',['Failed',`out:${id}`]); throw fail(502,'SMS gateway rejected the message. Check its configuration.');}
  await pool.query("UPDATE sms_messages SET status='Queued' WHERE external_id=? AND status='Submitting'",[`out:${id}`]); res.status(202).json({ok:true});
 }));
-app.post('/api/trips', staffOnly, route(async (req,res) => {
- const {pickup,destination,cargo,deadline,pickupPoint=null,destinationPoint=null} = req.body;
+const tripDetails = body => {
+ const {pickup,destination,cargo,deadline,pickupPoint=null,destinationPoint=null} = body;
  const validPoint=p=>p===null || (typeof p==='object' && typeof p.lat==='number' && Number.isFinite(p.lat) && p.lat>=-90 && p.lat<=90 && typeof p.lng==='number' && Number.isFinite(p.lng) && p.lng>=-180 && p.lng<=180);
  if(!validPoint(pickupPoint)||!validPoint(destinationPoint)) throw fail(400,'Invalid map pin coordinates.');
  if (![pickup,destination,cargo,deadline].every(x => typeof x === 'string' && x.trim()) || [pickup,destination].some(x=>x.trim().length>200) || cargo.trim().length>2000 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(deadline) || Number.isNaN(new Date(deadline).getTime())) throw fail(400,'Please enter valid trip details and a delivery deadline.');
- const id = await transaction(async c => { const [r] = await c.query('INSERT INTO trips (pickup,destination,cargo,deadline,pickup_lat,pickup_lng,destination_lat,destination_lng) VALUES (?,?,?,?,?,?,?,?)',[pickup.trim(),destination.trim(),cargo.trim(),deadline.replace('T',' ')+':00',pickupPoint?.lat??null,pickupPoint?.lng??null,destinationPoint?.lat??null,destinationPoint?.lng??null]); const code = `TRIP${100+r.insertId}`; await c.query('UPDATE trips SET code=? WHERE id=?',[code,r.insertId]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[r.insertId,'Trip created and added to queue','Dispatch']); return r.insertId; }); res.status(201).json({id});
+ return [pickup.trim(),destination.trim(),cargo.trim(),deadline.replace('T',' ')+':00',pickupPoint?.lat??null,pickupPoint?.lng??null,destinationPoint?.lat??null,destinationPoint?.lng??null];
+};
+app.put('/api/trips/:id', staffOnly, route(async (req,res) => {
+ const values=tripDetails(req.body);
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=? WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
+ res.json({ok:true});
+}));
+app.delete('/api/trips/:id', staffOnly, route(async (req,res) => {
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
+ res.json({ok:true});
+}));
+app.post('/api/trips', staffOnly, route(async (req,res) => {
+ const values=tripDetails(req.body);
+ const id = await transaction(async c => { const [r] = await c.query('INSERT INTO trips (pickup,destination,cargo,deadline,pickup_lat,pickup_lng,destination_lat,destination_lng) VALUES (?,?,?,?,?,?,?,?)',values); const code = `TRIP${100+r.insertId}`; await c.query('UPDATE trips SET code=? WHERE id=?',[code,r.insertId]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[r.insertId,'Trip created and added to queue','Dispatch']); return r.insertId; }); res.status(201).json({id});
 }));
 app.post('/api/trips/:id/assign', staffOnly, route(async (req,res) => {
  const {driverId}=req.body; if(!Number.isInteger(Number(driverId)) || Number(driverId)<=0) throw fail(400,'Select a driver.');
