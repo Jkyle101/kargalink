@@ -1,0 +1,1 @@
+ALTER TABLE drivers ADD COLUMN vehicle_type VARCHAR(50) NULL, ADD COLUMN vehicle_model VARCHAR(100) NULL, ADD COLUMN vehicle_plate VARCHAR(30) NULL;

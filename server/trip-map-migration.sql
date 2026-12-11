@@ -1,0 +1,1 @@
+ALTER TABLE trips ADD COLUMN pickup_lat DOUBLE NULL, ADD COLUMN pickup_lng DOUBLE NULL, ADD COLUMN destination_lat DOUBLE NULL, ADD COLUMN destination_lng DOUBLE NULL;

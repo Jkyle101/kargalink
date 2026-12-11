@@ -1,0 +1,39 @@
+# KargaLink
+
+A local dispatch workspace built with React, Express, Node.js and MySQL. Trips, assignment notices, simulated driver messages and activity history persist in MySQL.
+
+## Setup
+
+1. Start MySQL in XAMPP (or use another MySQL server).
+2. Import `server/schema.sql` using phpMyAdmin, or run `mysql -u root < server/schema.sql`. The script creates the `kargalink` database and seeds four drivers and trucks. If you use a different database name, create it and import the tables after changing the database name in the SQL file.
+3. Copy `.env.example` to `.env` and adjust the database credentials if needed.
+4. For an existing installation, import `server/auth-migration.sql` into the `kargalink` database to add account and session tables without changing trip data. Fresh installs get these tables from `schema.sql`.
+5. If your existing `users` table predates roles, import `server/roles-migration.sql` once. Existing accounts become drivers. For a new database or one created with the updated auth migration, skip this step.
+6. For an existing installation, import `server/driver-accounts-migration.sql` once after the role migration. This creates a separate driver record for each existing driver account; existing seeded records and their trip history remain unchanged. To link an account to an existing driver record instead, have an administrator move its `user_id` to that record in MySQL (clear it from the new record first).
+7. For an existing installation, import `server/driver-vehicle-migration.sql` once to add driver vehicle details. Existing drivers will be prompted to complete them when they sign in.
+8. The server creates a default administrator on startup: email `admin@kargalink.local`, password `KargaLinkAdmin123!`. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` before the first start to use different credentials. Sign in as the administrator to create dispatcher accounts.
+9. Run `npm install`, then `npm run dev`. Open the Vite URL printed in the terminal (usually http://localhost:5173).
+
+For a production-style local run, execute `npm run build` and `npm start`, then open http://localhost:3001. Node 20.19+ or 22.12+ is recommended.
+
+The default admin is created only if its email is not already in use. Existing accounts and passwords are never overwritten, so changing the environment variables later does not update an existing account. If the configured email belongs to a non-admin, the server logs a warning and leaves it unchanged. Use a unique strong `ADMIN_PASSWORD` before first startup, especially outside local development.
+
+## CORS configuration
+
+The API allows credentialed requests from `http://localhost:5173` by default. Set `CORS_ORIGINS` to a comma-separated list of exact frontend origins (including scheme and port) for other deployments, and restart the server. Requests without an Origin header are unaffected.
+
+The Vite development proxy and the production server use same-origin requests by default. To call the API from a separate origin, set `VITE_API_URL` to the API origin before starting Vite or building the client. For a frontend on a different site, serve both over HTTPS and set `COOKIE_SAME_SITE=none` and `COOKIE_SECURE=true` on the server. Browser third-party cookie policies may still block cross-site sessions.
+
+## Using the simulator
+
+Create a trip, open it on the board, and assign an available driver and truck. On the SMS simulator page select that driver and send the trip code followed by `PICKED UP`, `DELAYED`, or `DELIVERED`, for example `TRIP101 PICKED UP`. Delivery requires pickup first; delay is available after pickup. Delivery releases the driver and truck for another assignment. The log contains incoming messages, assignment notices, and acknowledgments, including rejection reasons.
+
+Public registration requires a full name, vehicle type, make and model, and plate number, and creates a driver account and linked driver record. Existing and admin-created drivers enter these details when they sign in. Driver-provided vehicle details are profile information; trip vehicles are assigned separately by dispatch. Admins have a team overview and can create, view, edit, and delete driver and dispatcher accounts from Manage users. Account roles are fixed when created. Password resets sign the user out of all sessions. Drivers with active trips cannot be deleted; when a deleted driver has trip or message history, their driver record remains available in the simulator to preserve that history. Dispatchers manage trips, assignments, and the SMS simulator. Drivers see only their own trips and messages and can report pickup, delay, and delivery from their dashboard. They can update their full name and vehicle information on My profile. Seeded drivers remain available for the SMS simulator; they are not automatically linked to accounts. Sessions last seven days; signing out revokes the current session. Passwords are stored as salted scrypt hashes.
+
+This is a local demonstration: messages are simulated and no real SMS is sent. For public deployment, use HTTPS, set `COOKIE_SECURE=true`, and add login rate limiting.
+
+## Map pins
+
+For an existing database, import `server/trip-map-migration.sql` once before creating trips. In the trip form, choose each location on the map or search for a place, then add any address details needed by the driver. Pins are optional and saved with the trip; trip details and the driver dashboard link to the saved coordinates. The map uses OpenStreetMap tiles and Nominatim search, which require an internet connection and are subject to their usage policies.
+
+For existing databases, import `server/driver-location-cargo-migration.sql` once to enable driver location and longer cargo descriptions. Drivers can use **Update my location** on their dashboard to share a one-time location with dispatch. Location access requires browser permission and HTTPS or localhost; a plain HTTP LAN address will generally not work. Dispatch suggests the nearest available driver who shared a location in the last 30 minutes, measured in straight-line distance from the pickup pin. Drivers without a recent location can still be selected manually.
