@@ -11,7 +11,7 @@ const app = express();
 const pool = mysql.createPool({ host: process.env.DB_HOST || 'localhost', port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'kargalink', connectionLimit: 10, dateStrings: true });
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(origin=>origin.trim()).filter(Boolean);
 app.use('/api', cors({origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)), credentials: true}));
-app.use(express.json({limit:'16kb',verify:(req,_res,buf)=>{req.rawBody=buf;}}));
+app.use((req,res,next)=>express.json({limit:((req.path==='/api/auth/register'&&req.method==='POST')||(req.path==='/api/driver/profile'&&req.method==='PUT'))?'3mb':'16kb',verify:(req,_res,buf)=>{req.rawBody=buf;}})(req,res,next));
 const route = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
 const transaction = async fn => { const c = await pool.getConnection(); try { await c.beginTransaction(); const result = await fn(c); await c.commit(); return result; } catch(e) { await c.rollback(); throw e; } finally { c.release(); } };
 const fail = (status,message) => Object.assign(new Error(message), { status });
@@ -59,12 +59,24 @@ const vehicleDetails = body => {
  if(!vehicleType || vehicleType.length>50 || !vehicleModel || vehicleModel.length>100 || !vehiclePlate || vehiclePlate.length>30) throw fail(400,'Enter your vehicle type, model, and plate number.');
  return {vehicleType,vehicleModel,vehiclePlate};
 };
+const selfieImage = value => {
+ if(typeof value!=='string') throw fail(400,'Please add a selfie image.');
+ const match=value.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/); if(!match) throw fail(400,'Choose a JPEG, PNG, or WebP selfie.');
+ const image=Buffer.from(match[2],'base64'); if(!image.length || image.length>2*1024*1024 || image.toString('base64')!==match[2]) throw fail(400,'Choose a selfie image no larger than 2 MB.');
+ const type=match[1]; const valid=type==='jpeg'?image.length>=3&&image[0]===255&&image[1]===216&&image[2]===255:type==='png'?image.length>=8&&image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):image.length>=12&&image.toString('ascii',0,4)==='RIFF'&&image.toString('ascii',8,12)==='WEBP';
+ if(!valid) throw fail(400,'Choose a valid JPEG, PNG, or WebP selfie.'); return {image,mime:'image/'+type};
+};
+const saveSelfie=async (c,driverId,selfie)=>{
+ await c.query('INSERT INTO driver_selfies (driver_id,mime,image) VALUES (?,?,?) ON DUPLICATE KEY UPDATE mime=VALUES(mime),image=VALUES(image)',[driverId,selfie.mime,Buffer.alloc(0)]);
+ await c.query('DELETE FROM driver_selfie_chunks WHERE driver_id=?',[driverId]);
+ for(let offset=0,sequence=0;offset<selfie.image.length;offset+=128*1024,sequence++) await c.query('INSERT INTO driver_selfie_chunks (driver_id,sequence,image) VALUES (?,?,?)',[driverId,sequence,selfie.image.subarray(offset,offset+128*1024)]);
+};
 app.post('/api/auth/register', route(async (req,res)=>{
  const name=typeof req.body.name==='string'?req.body.name.trim():''; const email=typeof req.body.email==='string'?req.body.email.trim().toLowerCase():''; const password=req.body.password;
  if(!name || name.length>100 || email.length>190 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password!=='string' || password.length<8 || password.length>128) throw fail(400,'Enter a name, valid email, and a password of 8?128 characters.');
- const {vehicleType,vehicleModel,vehiclePlate}=vehicleDetails(req.body); const {phone,secondaryPhone}=contactNumbers(req.body);
+ const {vehicleType,vehicleModel,vehiclePlate}=vehicleDetails(req.body); const {phone,secondaryPhone}=contactNumbers(req.body); const selfie=selfieImage(req.body.selfie);
  const salt=crypto.randomBytes(16).toString('hex'); const hash=(await scrypt(password,salt,64)).toString('hex');
- try { const id=await transaction(async c=>{ const [result]=await c.query("INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,'driver')",[name,email,`${salt}:${hash}`]); await c.query('INSERT INTO drivers (name,phone,secondary_phone,user_id,vehicle_type,vehicle_model,vehicle_plate) VALUES (?, ?, ?, ?, ?, ?, ?)',[name,phone,secondaryPhone,result.insertId,vehicleType,vehicleModel,vehiclePlate]); return result.insertId; }); await createSession(res,{id,name,email,role:'driver'}); } catch(e) { if(e.code==='ER_DUP_ENTRY') throw fail(409,'An account with this email already exists.'); throw e; }
+ try { const id=await transaction(async c=>{ const [result]=await c.query("INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,'driver')",[name,email,`${salt}:${hash}`]); const [driver]=await c.query('INSERT INTO drivers (name,phone,secondary_phone,user_id,vehicle_type,vehicle_model,vehicle_plate) VALUES (?, ?, ?, ?, ?, ?, ?)',[name,phone,secondaryPhone,result.insertId,vehicleType,vehicleModel,vehiclePlate]); await saveSelfie(c,driver.insertId,selfie); return result.insertId; }); await createSession(res,{id,name,email,role:'driver'}); } catch(e) { if(e.code==='ER_DUP_ENTRY') throw fail(409,'An account with this email already exists.'); throw e; }
 }));
 app.post('/api/auth/login', route(async (req,res)=>{
  const email=typeof req.body.email==='string'?req.body.email.trim().toLowerCase():''; const password=req.body.password;
@@ -72,6 +84,7 @@ app.post('/api/auth/login', route(async (req,res)=>{
  const [[user]]=await pool.query('SELECT * FROM users WHERE email=?',[email]); const [salt,stored]=(user?.password_hash || '00000000000000000000000000000000:'+ '0'.repeat(128)).split(':'); const hash=await scrypt(password,salt,64); if(!user || !crypto.timingSafeEqual(hash,Buffer.from(stored,'hex'))) throw fail(401,'Invalid email or password.'); await createSession(res,user);
 }));
 app.use('/api', route(async (req,res,next)=>{ const token=getToken(req); if(!token || !/^[a-f0-9]{64}$/.test(token)) throw fail(401,'Please sign in to continue.'); const [[user]]=await pool.query('SELECT u.id,u.name,u.email,u.role FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>NOW()',[tokenHash(token)]); if(!user) throw fail(401,'Your session has expired. Please sign in again.'); req.user=user; req.sessionToken=token; next(); }));
+app.use('/api', route(async (req,_res,next)=>{ if(req.user.role==='driver' && !['GET','HEAD','OPTIONS'].includes(req.method) && !(req.method==='PUT'&&req.path==='/driver/profile') && !(req.method==='POST'&&req.path==='/auth/logout')) { const [[driver]]=await pool.query('SELECT EXISTS(SELECT 1 FROM driver_selfies s WHERE s.driver_id=d.id) has_selfie FROM drivers d WHERE d.user_id=?',[req.user.id]); if(driver && !driver.has_selfie) throw fail(403,'Please add a selfie in your driver profile before continuing.'); } next(); }));
 app.get('/api/auth/me', (req,res)=>res.json({user:req.user}));
 app.post('/api/admin/dispatchers', route(async (req,res)=>{
  if(req.user.role!=='admin') throw fail(403,'Only an admin can create dispatcher accounts.');
@@ -126,19 +139,22 @@ app.put('/api/driver/profile', route(async (req,res)=>{
  if(req.user.role!=='driver') throw fail(403,'Only drivers can update this profile.');
  const name=typeof req.body.name==='string'?req.body.name.trim():'';
  if(!name || name.length>100) throw fail(400,'Enter your full name.');
- const {vehicleType,vehicleModel,vehiclePlate}=vehicleDetails(req.body); const {phone,secondaryPhone}=contactNumbers(req.body);
+ const {vehicleType,vehicleModel,vehiclePlate}=vehicleDetails(req.body); const {phone,secondaryPhone}=contactNumbers(req.body); const selfie=req.body.selfie?selfieImage(req.body.selfie):null;
  await transaction(async c=>{
+  const [[driver]]=await c.query('SELECT id FROM drivers WHERE user_id=? FOR UPDATE',[req.user.id]); if(!driver) throw fail(404,'Your account is not linked to a driver record.');
+  if(selfie) await saveSelfie(c,driver.id,selfie); else {const [[existing]]=await c.query('SELECT driver_id FROM driver_selfies WHERE driver_id=?',[driver.id]); if(!existing) throw fail(400,'Please add a selfie image.');}
   const [result]=await c.query('UPDATE drivers SET name=?,phone=?,secondary_phone=?,vehicle_type=?,vehicle_model=?,vehicle_plate=? WHERE user_id=?',[name,phone,secondaryPhone,vehicleType,vehicleModel,vehiclePlate,req.user.id]);
   if(!result.affectedRows) throw fail(404,'Your account is not linked to a driver record.');
   await c.query('UPDATE users SET name=? WHERE id=?',[name,req.user.id]);
  });
  res.json({ok:true});
 }));
+app.get('/api/driver/selfie', route(async (req,res)=>{ if(req.user.role!=='driver') throw fail(403,'Only drivers can view their selfie.'); const [[photo]]=await pool.query('SELECT s.driver_id,s.mime,s.image FROM driver_selfies s JOIN drivers d ON d.id=s.driver_id WHERE d.user_id=?',[req.user.id]); if(!photo) throw fail(404,'Selfie not found.'); const [chunks]=await pool.query('SELECT image FROM driver_selfie_chunks WHERE driver_id=? ORDER BY sequence',[photo.driver_id]); const image=chunks.length?Buffer.concat(chunks.map(chunk=>chunk.image)):photo.image; res.set({'Content-Type':photo.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}).send(image); }));
 app.post('/api/auth/logout', route(async (req,res)=>{ await pool.query('DELETE FROM user_sessions WHERE token_hash=?',[tokenHash(req.sessionToken)]); res.clearCookie('kargalink_session',{httpOnly:true,sameSite:cookieOptions.sameSite,secure:cookieOptions.secure,path:'/'}); res.json({ok:true}); }));
 const staffOnly = (req,res,next) => { if(!['admin','dispatcher'].includes(req.user.role)) return next(fail(403,'Only staff can perform this action.')); next(); };
 const tripQuery = `SELECT t.*, d.name driver_name, d.phone driver_phone, d.secondary_phone driver_secondary_phone, d.vehicle_type driver_vehicle_type, d.latitude driver_latitude, d.longitude driver_longitude, d.location_updated_at driver_location_updated_at, v.plate truck_plate, v.model truck_model FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id`;
 app.get('/api/dashboard', route(async (req,res) => {
- if(req.user.role==='driver') { const [[driver]]=await pool.query('SELECT id,name,phone,secondary_phone,vehicle_type,vehicle_model,vehicle_plate FROM drivers WHERE user_id=?',[req.user.id]); if(!driver) return res.json({trips:[],drivers:[],trucks:[],messages:[],driverLinked:false}); const [trips]=await pool.query(`${tripQuery} WHERE t.driver_id=? ORDER BY t.created_at DESC, t.id DESC`,[driver.id]); const [messages]=await pool.query('SELECT m.*, d.name driver_name FROM messages m JOIN drivers d ON d.id=m.driver_id WHERE m.driver_id=? ORDER BY m.id DESC LIMIT 100',[driver.id]); return res.json({trips,drivers:[],trucks:[],messages,driverLinked:true,driver}); }
+ if(req.user.role==='driver') { const [[driver]]=await pool.query('SELECT d.id,d.name,d.phone,d.secondary_phone,d.vehicle_type,d.vehicle_model,d.vehicle_plate, EXISTS(SELECT 1 FROM driver_selfies s WHERE s.driver_id=d.id) has_selfie FROM drivers d WHERE d.user_id=?',[req.user.id]); if(!driver) return res.json({trips:[],drivers:[],trucks:[],messages:[],driverLinked:false}); const [trips]=await pool.query(`${tripQuery} WHERE t.driver_id=? ORDER BY t.created_at DESC, t.id DESC`,[driver.id]); const [messages]=await pool.query('SELECT m.*, d.name driver_name FROM messages m JOIN drivers d ON d.id=m.driver_id WHERE m.driver_id=? ORDER BY m.id DESC LIMIT 100',[driver.id]); return res.json({trips,drivers:[],trucks:[],messages,driverLinked:true,driver}); }
  const [trips] = await pool.query(`${tripQuery} ORDER BY t.created_at DESC, t.id DESC`);
  const [drivers] = await pool.query(`SELECT d.*, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (d.vehicle_plate IS NOT NULL AND v.plate=d.vehicle_plate)) AND t.status IN ('Assigned','In transit','Delayed')) busy FROM drivers d LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
  const [trucks] = await pool.query(`SELECT v.*, EXISTS(SELECT 1 FROM trips t WHERE t.truck_id=v.id AND t.status IN ('Assigned','In transit','Delayed')) busy FROM trucks v ORDER BY v.plate`);

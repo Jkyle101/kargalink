@@ -61,3 +61,7 @@
 .contact-field .PhoneInput>select.country-code-select{display:block;position:static;opacity:1;flex:0 0 104px;width:104px;min-width:0;height:auto;margin:0;padding:11px 6px;font-size:12px}
 .contact-field .PhoneInput>input.PhoneInputInput,.auth-form-wrap .contact-field .PhoneInput>input.PhoneInputInput{display:block;flex:1 1 0;width:0;min-width:0;margin:0}
 .auth-form-wrap.panel>button.logout{margin:14px 0 0}
+
+.selfie-field{margin-bottom:18px}.selfie-field label{margin-bottom:6px}.selfie-field p{font-size:11px;color:#829288;line-height:1.5}.selfie-preview{display:block;width:100px;height:100px;object-fit:cover;border-radius:10px;margin-top:10px;border:1px solid #e1e8e2}
+
+.driver-trip[role="link"]{cursor:pointer}.driver-trip[role="link"]:hover{background:#faf9fd}.driver-trip[role="link"]:focus-visible{outline:2px solid #6c58a5;outline-offset:-2px}
