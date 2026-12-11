@@ -1,4 +1,4 @@
-# KargaLink
+# Ehncor
 
 A local dispatch workspace built with React, Express, Node.js and MySQL. Trips, assignment notices, simulated driver messages and activity history persist in MySQL.
 

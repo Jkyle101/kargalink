@@ -242,5 +242,5 @@ const ensureDefaultAdmin = async () => {
  try { await pool.query("INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,'admin')",[name,email,salt+':'+hash]); console.log('Default admin account created.'); }
  catch(e) { if(e.code!=='ER_DUP_ENTRY') throw e; const [[user]]=await pool.query('SELECT role FROM users WHERE email=?',[email]); if(user?.role!=='admin') console.warn('Default admin email is already used by a non-admin account; it was not changed.'); }
 };
-ensureDefaultAdmin().then(()=>app.listen(Number(process.env.PORT || 3001),()=>console.log(`KargaLink API running on port ${process.env.PORT || 3001}`))).catch(err=>{console.error('Cannot initialize default admin:',err.message);process.exitCode=1;pool.end();});
+ensureDefaultAdmin().then(()=>app.listen(Number(process.env.PORT || 3001),()=>console.log(`Ehncor API running on port ${process.env.PORT || 3001}`))).catch(err=>{console.error('Cannot initialize default admin:',err.message);process.exitCode=1;pool.end();});
 
