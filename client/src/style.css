@@ -65,3 +65,24 @@
 .selfie-field{margin-bottom:18px}.selfie-field label{margin-bottom:6px}.selfie-field p{font-size:11px;color:#829288;line-height:1.5}.selfie-preview{display:block;width:100px;height:100px;object-fit:cover;border-radius:10px;margin-top:10px;border:1px solid #e1e8e2}
 
 .driver-trip[role="link"]{cursor:pointer}.driver-trip[role="link"]:hover{background:#faf9fd}.driver-trip[role="link"]:focus-visible{outline:2px solid #6c58a5;outline-offset:-2px}
+
+/* Shared responsive navigation */
+.sidebar-content{display:flex;flex:1;flex-direction:column}
+.menu-toggle{display:none}
+@media(max-width:1000px){
+ .menu-toggle{position:fixed;top:14px;left:16px;z-index:101;display:flex;flex-direction:column;justify-content:center;gap:5px;width:42px;height:42px;padding:10px;border:0;border-radius:8px;background:#f0edf9;color:#29155f}
+ .menu-toggle span{display:block;width:22px;height:2px;background:currentColor;border-radius:2px;transition:transform .25s ease,opacity .2s ease}
+ .menu-toggle.is-open span:first-child{transform:translateY(7px) rotate(45deg)}
+ .menu-toggle.is-open span:nth-child(2){opacity:0}
+ .menu-toggle.is-open span:last-child{transform:translateY(-7px) rotate(-45deg)}
+ .sidebar{position:fixed;inset:0;z-index:100;width:100%;height:100dvh;min-height:0;padding:76px 24px 24px;overflow-y:auto;border:0;visibility:hidden;opacity:0;transform:translateX(-100%);transition:transform .3s ease,opacity .3s ease,visibility 0s linear .3s}
+ .sidebar.sidebar-open{visibility:visible;opacity:1;transform:translateX(0);transition:transform .3s ease,opacity .3s ease,visibility 0s}
+ .sidebar .brand{display:block;padding:0 0 32px;overflow:visible}
+ .sidebar .brand img{width:170px;max-width:100%;height:auto;object-fit:contain}
+ .sidebar .brand small,.sidebar .side-label,.sidebar .sidebar-bottom{display:block}
+ .sidebar nav button{justify-content:flex-start;font-size:14px;padding:15px 12px}
+ .sidebar nav button .nav-arrow,.sidebar nav button:not(.active) .nav-arrow{display:block}
+ .topbar{padding-left:74px}
+}
+@media(max-width:650px){.menu-toggle{top:10px}.topbar{padding-left:68px}}
+@media(prefers-reduced-motion:reduce){.menu-toggle span,.sidebar{transition:none}}
