@@ -38,3 +38,17 @@ This is a local demonstration: messages are simulated and no real SMS is sent. F
 For an existing database, import `server/trip-map-migration.sql` once before creating trips. In the trip form, choose each location on the map or search for a place, then add any address details needed by the driver. Pins are optional and saved with the trip; trip details and the driver dashboard link to the saved coordinates. The map uses OpenStreetMap tiles and Nominatim search, which require an internet connection and are subject to their usage policies.
 
 For existing databases, import `server/driver-location-cargo-migration.sql` once to enable driver location and longer cargo descriptions. Drivers can use **Update my location** on their dashboard to share a one-time location with dispatch. Location access requires browser permission and HTTPS or localhost; a plain HTTP LAN address will generally not work. Dispatch suggests the nearest available driver who shared a location in the last 30 minutes, measured in straight-line distance from the pickup pin. Drivers without a recent location can still be selected manually.
+
+## Docker
+
+Install Docker Desktop (including Docker Compose), then run from the project directory:
+
+```sh
+docker compose up --build -d
+```
+
+Open http://localhost:3001. Compose builds the frontend and API into one container and starts a separate MySQL container. The first startup initializes the `kargalink` database using `server/schema.sql`; database data persists in the `mysql_data` Docker volume. Docker uses its own database, separate from XAMPP. To stop the containers, run `docker compose down`; this keeps the database volume. To see logs, run `docker compose logs -f app`.
+
+For a local installation, Compose defaults to the admin credentials listed above. Before the first startup, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in a root `.env` file to choose the initial administrator. You can also set `MYSQL_ROOT_PASSWORD`, `MYSQL_APP_PASSWORD`, and `APP_PORT` (default `3001`) in that file. Compose uses `MYSQL_APP_PASSWORD` for both the database user and app connection; the `DB_*` settings used by a non-Docker setup do not configure the Compose database. Changing database passwords after the volume is initialized does not change MySQL's stored credentials. The SQL initialization script and admin creation run only for a fresh database or a missing admin account, respectively.
+
+SMS gateway and cookie settings can also be supplied in `.env`; see `.env.example` and [SMS setup](SMS_SETUP.md). `SMS_GATEWAY_URL` must be reachable from the app container, so `localhost` refers to the container itself. The Docker setup serves the frontend and API from the same origin; `VITE_API_URL` is not needed.
