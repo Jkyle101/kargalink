@@ -10,6 +10,7 @@ You use the app in a browser. Your accounts, trips, messages, and invoices are s
 - [Other everyday tasks](#other-everyday-tasks)
 - [Start and stop the app](#start-and-stop-the-app)
 - [Common problems](#common-problems)
+- [Set up real SMS](#set-up-real-sms-optional)
 - [Technical setup and upgrades](#technical-setup-and-upgrades)
 
 ## First-time setup (Windows and XAMPP)
@@ -247,6 +248,14 @@ Open the address shown in the terminal. You do not need to import the database o
 | No driver is available | Complete the driver's profile and check availability and active trips. |
 | A map or location does not appear | Check the internet connection and browser location permission. Phone location sharing usually will not work over a plain HTTP network address. |
 | No text message reaches a phone | In-app chat and the simulator do not send real SMS. For real messages, check the [SMS setup guide](SMS_SETUP.md). |
+
+## Set up real SMS (optional)
+
+For messages sent to real phone numbers, follow the [step-by-step SMS setup guide](SMS_SETUP.md). It includes official downloads, Android app installation, a Windows USB connection, `.env` settings, incoming-reply registration, and a send-and-reply test.
+
+You need an Android gateway phone with a working SIM and SMS credit or a text plan, plus a separate driver phone for testing. For the USB setup, also download [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Get the gateway app through its [official installation and download page](https://docs.sms-gate.app/installation/).
+
+The **SMS simulator** and **In-app message** options work without this setup and do not send carrier SMS. Check the guide's gateway compatibility note if real sending returns a 404 or message-format error.
 
 ## Technical setup and upgrades
 
