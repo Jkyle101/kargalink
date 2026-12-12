@@ -5,7 +5,6 @@ CREATE TABLE IF NOT EXISTS trucks (id INT AUTO_INCREMENT PRIMARY KEY, plate VARC
 CREATE TABLE IF NOT EXISTS trips (id INT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(30) UNIQUE, pickup VARCHAR(200) NOT NULL, destination VARCHAR(200) NOT NULL, pickup_lat DOUBLE NULL, pickup_lng DOUBLE NULL, destination_lat DOUBLE NULL, destination_lng DOUBLE NULL, cargo TEXT NOT NULL, deadline DATETIME NOT NULL, status ENUM('Queued','Assigned','In transit','Delayed','Delivered') NOT NULL DEFAULT 'Queued', driver_id INT NULL, truck_id INT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(driver_id) REFERENCES drivers(id), FOREIGN KEY(truck_id) REFERENCES trucks(id));
 CREATE TABLE IF NOT EXISTS trip_history (id INT AUTO_INCREMENT PRIMARY KEY, trip_id INT NOT NULL, event VARCHAR(255) NOT NULL, source VARCHAR(40) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(trip_id) REFERENCES trips(id));
 CREATE TABLE IF NOT EXISTS messages (id INT AUTO_INCREMENT PRIMARY KEY, trip_id INT NULL, driver_id INT NULL, direction ENUM('Outgoing','Incoming') NOT NULL, body VARCHAR(500) NOT NULL, result VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(trip_id) REFERENCES trips(id), FOREIGN KEY(driver_id) REFERENCES drivers(id));
-INSERT INTO drivers (id,name,phone) VALUES (1,'Juan Dela Cruz','0917 555 0101'),(2,'Marco Santos','0917 555 0102'),(3,'Andres Reyes','0917 555 0103'),(4,'Paolo Garcia','0917 555 0104') ON DUPLICATE KEY UPDATE id=id;
 INSERT INTO trucks (id,plate,model) VALUES (1,'NDA 4821','Isuzu N-Series'),(2,'CBF 7193','Fuso Canter'),(3,'NBR 2305','Hino 300'),(4,'CAA 8642','Isuzu Traviz') ON DUPLICATE KEY UPDATE id=id;
 CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100) NOT NULL, email VARCHAR(190) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL, role ENUM('driver','dispatcher','admin','office_staff') NOT NULL DEFAULT 'driver', created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS user_sessions (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, expires_at DATETIME NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);
@@ -105,4 +104,15 @@ CREATE TABLE IF NOT EXISTS trip_report_evidence (
  mime VARCHAR(20) NOT NULL,
  image MEDIUMBLOB NOT NULL,
  FOREIGN KEY (report_id) REFERENCES trip_reports(id)
+);
+
+-- A truck and rider can each have one standing assignment, independent of trips.
+CREATE TABLE IF NOT EXISTS truck_assignments (
+ truck_id INT PRIMARY KEY,
+ driver_id INT NOT NULL UNIQUE,
+ assigned_by INT NULL,
+ assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY (truck_id) REFERENCES trucks(id) ON DELETE CASCADE,
+ FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE CASCADE,
+ FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
 );

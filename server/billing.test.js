@@ -26,6 +26,7 @@ test('billing workflow, role permissions, snapshots, and concurrent saves', {tim
  try {
   const schema=(await readFile(new URL('./schema.sql',import.meta.url),'utf8')).replaceAll('kargalink',database);
   await db.query(schema);
+  await db.query(await readFile(new URL('./fixtures/drivers.sql',import.meta.url),'utf8'));
   // Verify migration is repeatable against a fresh schema.
   await db.query(await readFile(new URL('./billing-migration.sql',import.meta.url),'utf8'));
   await db.query(await readFile(new URL('./billing-migration.sql',import.meta.url),'utf8'));
@@ -43,7 +44,7 @@ test('billing workflow, role permissions, snapshots, and concurrent saves', {tim
   const admin=await login('billing-test@example.test');
   for(const role of ['office_staff','dispatcher','driver']) assert.equal((await request('/admin/users','POST',{name:role,email:role+'@example.test',password:'BillingTest123!',role},admin)).status,201);
   const office=await login('office_staff@example.test'),dispatcher=await login('dispatcher@example.test'),driver=await login('driver@example.test');
-  assert.equal((await request('/admin/users','GET',undefined,admin)).data.users.filter(u=>u.role==='office_staff').length,1);
+  assert.equal((await request('/admin/users','GET',undefined,admin)).data.users.filter(u=>u.role==='office_staff'&&u.email==='office_staff@example.test').length,1);
   for(const cookie of [dispatcher,driver]) assert.equal((await request('/billing','GET',undefined,cookie)).status,403);
   assert.equal((await request('/billing')).status,401);
   for(const [path,method,body] of [['/dashboard','GET'],['/admin/users','GET'],['/trips','POST',{}],['/messages','POST',{}],['/trips/1/chat','POST',{message:'test'}]]) assert.equal((await request(path,method,body,office)).status,403);

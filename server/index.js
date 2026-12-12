@@ -1,3 +1,5 @@
+import {ensureDefaultAccounts} from './seed-accounts.js';
+import {registerFleet} from './fleet.js';
 ﻿import express from 'express';
 import {registerSafety} from './safety.js';
 import {registerBilling} from './billing.js';
@@ -170,12 +172,13 @@ app.post('/api/auth/logout', route(async (req,res)=>{ await pool.query('DELETE F
 const staffOnly = (req,res,next) => { if(!['admin','dispatcher'].includes(req.user.role)) return next(fail(403,'Only staff can perform this action.')); next(); };
 registerWorkflow(app,{pool,route,transaction,staffOnly});
 registerSafety(app,{pool,route,transaction,staffOnly});
+registerFleet(app,{pool,route,transaction});
 const tripQuery = `SELECT t.*, d.name driver_name, d.phone driver_phone, d.secondary_phone driver_secondary_phone, d.vehicle_type driver_vehicle_type, d.latitude driver_latitude, d.longitude driver_longitude, d.location_updated_at driver_location_updated_at, v.plate truck_plate, v.model truck_model FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id`;
 app.get('/api/dashboard', route(async (req,res) => {
  if(req.user.role==='driver') { const [[driver]]=await pool.query('SELECT d.id,d.name,d.phone,d.secondary_phone,d.vehicle_type,d.vehicle_model,d.vehicle_plate, EXISTS(SELECT 1 FROM driver_selfies s WHERE s.driver_id=d.id) has_selfie FROM drivers d WHERE d.user_id=?',[req.user.id]); if(!driver) return res.json({trips:[],drivers:[],trucks:[],messages:[],driverLinked:false}); const [trips]=await pool.query(`${tripQuery} WHERE t.driver_id=? ORDER BY t.created_at DESC, t.id DESC`,[driver.id]); const [messages]=await pool.query('SELECT m.*, d.name driver_name FROM messages m JOIN drivers d ON d.id=m.driver_id WHERE m.driver_id=? ORDER BY m.id DESC LIMIT 100',[driver.id]); return res.json({trips,drivers:[],trucks:[],messages,driverLinked:true,driver}); }
  const [trips] = await pool.query(`${tripQuery} ORDER BY t.created_at DESC, t.id DESC`);
- const [drivers] = await pool.query(`SELECT d.*, COALESCE(a.unavailable,0) unavailable, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (d.vehicle_plate IS NOT NULL AND v.plate=d.vehicle_plate)) AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM drivers d LEFT JOIN driver_availability a ON a.driver_id=d.id LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
- const [trucks] = await pool.query(`SELECT v.*, EXISTS(SELECT 1 FROM trips t WHERE t.truck_id=v.id AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM trucks v ORDER BY v.plate`);
+ const [drivers] = await pool.query(`SELECT d.*, fa.truck_id assigned_truck_id, EXISTS(SELECT 1 FROM truck_assignments reserved JOIN trucks rv ON rv.id=reserved.truck_id WHERE rv.plate=d.vehicle_plate AND reserved.driver_id<>d.id AND fa.truck_id IS NULL) vehicle_reserved, COALESCE(fv.plate,d.vehicle_plate) vehicle_plate, COALESCE(fv.model,d.vehicle_model) vehicle_model, CASE WHEN fv.id IS NOT NULL THEN 'Truck' ELSE d.vehicle_type END vehicle_type, COALESCE(a.unavailable,0) unavailable, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (v.plate=COALESCE(fv.plate,d.vehicle_plate))) AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM drivers d LEFT JOIN truck_assignments fa ON fa.driver_id=d.id LEFT JOIN trucks fv ON fv.id=fa.truck_id LEFT JOIN driver_availability a ON a.driver_id=d.id LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
+ const [trucks] = await pool.query(`SELECT v.*, fa.driver_id assigned_driver_id, d.name assigned_driver_name, EXISTS(SELECT 1 FROM trips t WHERE t.truck_id=v.id AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM trucks v LEFT JOIN truck_assignments fa ON fa.truck_id=v.id LEFT JOIN drivers d ON d.id=fa.driver_id ORDER BY v.plate`);
  const [messages] = await pool.query(`SELECT m.*, d.name driver_name, t.code trip_code FROM messages m LEFT JOIN drivers d ON d.id=m.driver_id LEFT JOIN trips t ON t.id=m.trip_id ORDER BY m.id DESC LIMIT 100`);
  let accounts=null; if(req.user.role==='admin') { const [rows]=await pool.query('SELECT role, COUNT(*) count FROM users GROUP BY role'); accounts=Object.fromEntries(rows.map(row=>[row.role,row.count])); }
  res.json({trips,drivers,trucks,messages,accounts});
@@ -233,9 +236,16 @@ app.post('/api/trips/:id/assign', staffOnly, route(async (req,res) => {
  await transaction(async c => { const [[t]]=await c.query('SELECT * FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!t) throw fail(404,'Trip not found'); if(t.status!=='Queued') throw fail(409,'Only queued trips can be assigned.');
  const [[d]]=await c.query('SELECT * FROM drivers WHERE id=? FOR UPDATE',[driverId]); if(!d) throw fail(400,'Driver not found.');
  const [[availability]]=await c.query('SELECT unavailable FROM driver_availability WHERE driver_id=?',[d.id]); if(availability?.unavailable) throw fail(409,'This driver is manually unavailable.');
- if(!d.vehicle_type?.trim() || !d.vehicle_model?.trim() || !d.vehicle_plate?.trim()) throw fail(400,'The driver must complete their vehicle details before being assigned.');
- await c.query('INSERT INTO trucks (plate,model) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id',[d.vehicle_plate.trim(),d.vehicle_model.trim()]);
- const [[v]]=await c.query('SELECT * FROM trucks WHERE plate=? FOR UPDATE',[d.vehicle_plate.trim()]);
+ const [[standing]]=await c.query('SELECT truck_id FROM truck_assignments WHERE driver_id=? FOR UPDATE',[d.id]);
+ let v;
+ if(standing) { [[v]]=await c.query('SELECT * FROM trucks WHERE id=? FOR UPDATE',[standing.truck_id]); }
+ else {
+  if(!d.vehicle_type?.trim() || !d.vehicle_model?.trim() || !d.vehicle_plate?.trim()) throw fail(400,'Assign a truck to this rider or complete their vehicle details first.');
+  await c.query('INSERT INTO trucks (plate,model) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id',[d.vehicle_plate.trim(),d.vehicle_model.trim()]);
+  [[v]]=await c.query('SELECT * FROM trucks WHERE plate=? FOR UPDATE',[d.vehicle_plate.trim()]);
+ }
+ const [[reserved]]=await c.query('SELECT driver_id FROM truck_assignments WHERE truck_id=? FOR UPDATE',[v.id]);
+ if(reserved && reserved.driver_id!==d.id) throw fail(409,'This truck is assigned to another rider.');
  const [[busy]]=await c.query("SELECT COUNT(*) count FROM trips WHERE status IN ('Assigned','Accepted','In transit','Delayed','Arrived') AND (driver_id=? OR truck_id=?)",[driverId,v.id]); if(busy.count) throw fail(409,'This driver or vehicle is already assigned to an active trip.');
  await c.query("UPDATE trips SET driver_id=?, truck_id=?, status='Assigned' WHERE id=?",[driverId,v.id,t.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[t.id,`Assigned to ${d.name} - ${v.plate}`,'Dispatch']); await c.query('INSERT INTO messages (trip_id,driver_id,direction,body,result) VALUES (?,?,?,?,?)',[t.id,d.id,'Outgoing',`Assignment: ${t.code}. Pick up at ${t.pickup} and deliver to ${t.destination}. Vehicle: ${v.plate}.`,'Assignment notice']); }); res.json({ok:true});
 }));
@@ -252,17 +262,6 @@ app.post('/api/messages', route(async (req,res) => {
 app.use('/api', (_req,res)=>res.status(404).json({error:'Not found'}));
 const dist=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../dist'); app.use(express.static(dist)); app.get('*',(_req,res)=>res.sendFile(path.join(dist,'index.html')));
 app.use((err,_req,res,_next)=>{ console.error(err.message); res.status(err.status || 500).json({error:err.status ? err.message : 'Server error. Check the database connection and server logs.'}); });
-const ensureDefaultAdmin = async () => {
- const name='Administrator';
- const email=(process.env.ADMIN_EMAIL || 'admin@kargalink.local').trim().toLowerCase();
- const password=process.env.ADMIN_PASSWORD || 'KargaLinkAdmin123!';
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>190 || password.length<8 || password.length>128) throw new Error('Invalid ADMIN_EMAIL or ADMIN_PASSWORD configuration.');
- const [[existing]]=await pool.query('SELECT role FROM users WHERE email=?',[email]);
- if(existing) { if(existing.role!=='admin') console.warn('Default admin email is already used by a non-admin account; it was not changed.'); return; }
- const salt=crypto.randomBytes(16).toString('hex'); const hash=(await scrypt(password,salt,64)).toString('hex');
- try { await pool.query("INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,'admin')",[name,email,salt+':'+hash]); console.log('Default admin account created.'); }
- catch(e) { if(e.code!=='ER_DUP_ENTRY') throw e; const [[user]]=await pool.query('SELECT role FROM users WHERE email=?',[email]); if(user?.role!=='admin') console.warn('Default admin email is already used by a non-admin account; it was not changed.'); }
-};
 const smsTimer=setInterval(()=>flushSms().catch(e=>console.error('SMS outbox:',e.message)),5000); smsTimer.unref();
-ensureDefaultAdmin().then(()=>app.listen(Number(process.env.PORT || 3001),()=>console.log(`Ehncor API running on port ${process.env.PORT || 3001}`))).catch(err=>{console.error('Cannot initialize default admin:',err.message);process.exitCode=1;pool.end();});
+ensureDefaultAccounts(pool).then(()=>app.listen(Number(process.env.PORT || 3001),()=>console.log(`Ehncor API running on port ${process.env.PORT || 3001}`))).catch(err=>{console.error('Cannot initialize default accounts:',err.message);process.exitCode=1;pool.end();});
 

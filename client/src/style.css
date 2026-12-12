@@ -141,3 +141,5 @@ button:focus-visible,a:focus-visible,[role="link"]:focus-visible{outline:2px sol
  .topbar .top-right .avatar{margin-left:8px;font-size:11px}
  .topbar .top-right>.logout:not(:last-child){display:none}
 }
+
+.fleet-create{margin-bottom:24px;padding:24px}.fleet-create form{max-width:520px}.fleet-rider select{min-width:180px}.fleet-rider .sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}

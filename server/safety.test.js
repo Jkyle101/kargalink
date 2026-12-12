@@ -23,6 +23,7 @@ test('availability, alerts, reporting, evidence authorization and retained histo
  let child;
  try{
   await db.query((await readFile(new URL('./schema.sql',import.meta.url),'utf8')).replaceAll('kargalink',database));
+  await db.query(await readFile(new URL('./fixtures/drivers.sql',import.meta.url),'utf8'));
   const migration=await readFile(new URL('./safety-migration.sql',import.meta.url),'utf8');
   await db.query(migration);await db.query(migration);
   const cookies={};

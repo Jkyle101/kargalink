@@ -23,6 +23,7 @@ test('real signed SMS, durable replies, delivery verification, reports and migra
  try {
   gateway.listen(0,'127.0.0.1');await once(gateway,'listening');
   await db.query((await readFile(new URL('./schema.sql',import.meta.url),'utf8')).replaceAll('kargalink',database));
+  await db.query(await readFile(new URL('./fixtures/drivers.sql',import.meta.url),'utf8'));
   const [legacy]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,status) VALUES ('TRIP800000','A','B','Old delivery','2026-12-12 12:00','Delivered')");
   const migration=await readFile(new URL('./workflow-migration.sql',import.meta.url),'utf8');
   await db.query(migration);await db.query(migration);

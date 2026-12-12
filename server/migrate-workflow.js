@@ -8,7 +8,7 @@ dotenv.config();
 
 // Take a full database backup before the additive, repeatable migration.
 const migrationName=process.argv[2]||'workflow';
-if(!['workflow','safety'].includes(migrationName)) throw Error('Choose workflow or safety migration.');
+if(!['workflow','safety','fleet','accounts'].includes(migrationName)) throw Error('Choose workflow, safety, fleet, or accounts migration.');
 const database=process.env.DB_NAME||'kargalink';
 if(!/^\w+$/.test(database)) throw Error('Database name must contain only letters, numbers, and underscores.');
 const directory=path.join(os.homedir(),'.kargalink-backups');

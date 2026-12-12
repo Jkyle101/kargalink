@@ -12,6 +12,12 @@ services:
       DB_PASSWORD: ${MYSQL_APP_PASSWORD:-ehncor_local_password}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@kargalink.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-KargaLinkAdmin123!}
+      DISPATCHER_EMAIL: ${DISPATCHER_EMAIL:-dispatcher@kargalink.local}
+      DISPATCHER_PASSWORD: ${DISPATCHER_PASSWORD:-KargaLinkDispatcher123!}
+      DRIVER_EMAIL: ${DRIVER_EMAIL:-driver@kargalink.local}
+      DRIVER_PASSWORD: ${DRIVER_PASSWORD:-KargaLinkDriver123!}
+      OFFICE_STAFF_EMAIL: ${OFFICE_STAFF_EMAIL:-office@kargalink.local}
+      OFFICE_STAFF_PASSWORD: ${OFFICE_STAFF_PASSWORD:-KargaLinkOffice123!}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
