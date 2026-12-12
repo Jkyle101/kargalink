@@ -1,99 +1,271 @@
 # Ehncor
 
-A local dispatch workspace built with React, Express, Node.js and MySQL. Trips, assignment notices, simulated driver messages and activity history persist in MySQL.
+Ehncor helps delivery teams create trips, assign drivers, follow delivery progress, exchange messages, and prepare invoices. The project folder and database are named **kargalink**.
 
-## Setup
+You use the app in a browser. Your accounts, trips, messages, and invoices are saved in a database on the computer running the app.
 
-1. Start MySQL in XAMPP (or use another MySQL server).
-2. Import `server/schema.sql` using phpMyAdmin, or run `mysql -u root < server/schema.sql`. The script creates the `kargalink` database and seeds four trucks; role accounts are created by the API on startup. If you use a different database name, create it and import the tables after changing the database name in the SQL file.
-3. Copy `.env.example` to `.env` and adjust the database credentials if needed.
-4. For an existing installation, import `server/auth-migration.sql` into the `kargalink` database to add account and session tables without changing trip data. Fresh installs get these tables from `schema.sql`.
-5. If your existing `users` table predates roles, import `server/roles-migration.sql` once. Existing accounts become drivers. For a new database or one created with the updated auth migration, skip this step.
-6. For an existing installation, import `server/driver-accounts-migration.sql` once after the role migration. This creates a separate driver record for each existing driver account; existing seeded records and their trip history remain unchanged. To link an account to an existing driver record instead, have an administrator move its `user_id` to that record in MySQL (clear it from the new record first).
-7. For an existing installation, import `server/driver-vehicle-migration.sql` once to add driver vehicle details. Existing drivers will be prompted to complete them when they sign in.
-8. For an existing installation, import `server/driver-selfie-migration.sql` once. Drivers must add a selfie when registering or completing their profile.
-9. The server creates default admin, dispatcher, driver, and office staff accounts on startup. See the default accounts below. Set each role?s email and password in `.env` before first startup to customize them.
-10. Run `npm install`, then `npm run dev`. Open the Vite URL printed in the terminal (usually http://localhost:5173).
+- [First-time setup](#first-time-setup-windows-and-xampp)
+- [Sign in](#sign-in)
+- [Create and complete your first trip](#create-and-complete-your-first-trip)
+- [Other everyday tasks](#other-everyday-tasks)
+- [Start and stop the app](#start-and-stop-the-app)
+- [Common problems](#common-problems)
+- [Technical setup and upgrades](#technical-setup-and-upgrades)
 
-For a production-style local run, execute `npm run build` and `npm start`, then open http://localhost:3001. Node 20.19+ or 22.12+ is recommended.
+## First-time setup (Windows and XAMPP)
 
-Default accounts are created only when their configured email is unused. Existing names, roles, and passwords are preserved on restart. If an email belongs to another role, startup logs a warning and leaves it unchanged.
+These steps are for a **new installation on your own computer**. If you already have saved work, use the [upgrade notes](#upgrading-an-existing-installation) instead of importing the setup file again.
 
-| Role | Email | Password | Environment prefix |
+### 1. Get the tools ready
+
+You need:
+
+- **Node.js**, which runs the app, and **npm**, which comes with Node.js. Use Node.js 20.19+ or 22.12+.
+- **XAMPP**, which provides MySQL (the database) and phpMyAdmin (a page for managing it).
+- The project files, for example in `C:\xampp\htdocs\kargalink`.
+- A browser such as Edge, Chrome, or Firefox.
+
+An internet connection is needed to install the app's packages and use maps or place searches. Real text messages need a separate, optional setup.
+
+### 2. Start the database
+
+1. Open **XAMPP Control Panel**.
+2. Click **Start** beside **MySQL**.
+3. Click **Start** beside **Apache** so you can open phpMyAdmin.
+4. In your browser, open <http://localhost/phpmyadmin>.
+
+Apache is used here for phpMyAdmin. The app itself runs through Node.js, so opening `http://localhost/kargalink` will not start it.
+
+### 3. Create the app's database
+
+1. On the phpMyAdmin home page, click **Import**.
+2. Click **Choose File** and select `server/schema.sql` inside the project folder.
+3. Leave the other settings as they are and click **Import** or **Go** at the bottom.
+4. Wait for the success message. You should see **kargalink** in the left sidebar.
+
+This creates all the tables needed for a new installation and adds four sample trucks. New installations do not need the separate migration files.
+
+### 4. Set the connection details
+
+1. Open the project folder in File Explorer.
+2. Turn on **View > Show > File name extensions** if extensions are hidden.
+3. Copy `.env.example` in the same folder and rename the copy to `.env`. If `.env` already exists, edit that file instead.
+4. Open `.env` in a text editor such as Notepad. Make sure it is not saved as `.env.txt`.
+
+For a standard XAMPP setup, these settings usually work:
+
+```ini
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=
+DB_NAME=kargalink
+PORT=3001
+```
+
+If your MySQL account has a password, enter it after `DB_PASSWORD=`. If MySQL uses a different port, update `DB_PORT` too. Leave the other settings from `.env.example` in place.
+
+The account settings, such as `ADMIN_EMAIL` and `ADMIN_PASSWORD`, choose the initial sign-in details. Set them before the first start if you want your own details. Keep `.env` private because it contains passwords.
+
+### 5. Install and open the app
+
+Open **PowerShell** or **Terminal**. Enter each command below, pressing Enter after each one. Change the folder path if you saved the project somewhere else.
+
+```powershell
+cd C:\xampp\htdocs\kargalink
+npm install
+npm run dev
+```
+
+`npm install` downloads the packages the app needs. Wait for it to finish before entering `npm run dev`.
+
+Keep the terminal open. Open the **Local** address printed in it, usually <http://localhost:5173>. You should see the Ehncor sign-in page. If the terminal shows a different port, use that address.
+
+## Sign in
+
+If you kept the settings in `.env.example`, use one of these accounts:
+
+| Account | Email | Password | What it can do |
 | --- | --- | --- | --- |
-| Admin | admin@kargalink.local | KargaLinkAdmin123! | ADMIN |
-| Dispatcher | dispatcher@kargalink.local | KargaLinkDispatcher123! | DISPATCHER |
-| Driver | driver@kargalink.local | KargaLinkDriver123! | DRIVER |
-| Office staff | office@kargalink.local | KargaLinkOffice123! | OFFICE_STAFF |
+| Admin | admin@kargalink.local | KargaLinkAdmin123! | Manage the team, trucks, trips, and billing |
+| Dispatcher | dispatcher@kargalink.local | KargaLinkDispatcher123! | Create and assign trips, monitor deliveries, and message drivers |
+| Driver | driver@kargalink.local | KargaLinkDriver123! | View assigned trips and report progress |
+| Office staff | office@kargalink.local | KargaLinkOffice123! | Prepare and print invoices |
 
-Use the prefix with `_EMAIL` and `_PASSWORD` to configure each account. The driver has a linked driver record and completes their phone, vehicle information, and selfie on first sign-in. No placeholder selfie is created.
+Start with **Admin** to set up your team. These are shared starter credentials for local setup; choose private passwords before using the app for real work.
 
-To remove the four retired sample drivers on an existing installation, run `npm run migrate:accounts` after the fleet migration. This takes a database backup and removes only matching unused samples without linked users, trips, messages, or saved truck assignments. Samples with history remain intact. New installations no longer create these sample drivers.
+Accounts are created when the app starts and their configured email is unused. Changing a password in `.env` later does **not** change an existing account's password. An admin can reset driver, dispatcher, and office staff passwords in **Manage users**. A reset signs that user out of all sessions.
 
-## Office staff and billing
+New drivers can also choose **Create an account** on the sign-in page. Other team accounts are created by an admin.
 
-For an existing database, import `server/billing-migration.sql` into the configured database before restarting the API. This adds the `office_staff` role and invoice table without changing existing trips or accounts. Fresh installations include these in `server/schema.sql`.
+## Create and complete your first trip
 
-Admins can create office staff accounts under **Manage users → Add user → Office staff**. Office staff sign in to a dedicated billing workspace. Admins can use **Billing** in the sidebar. Drivers and dispatchers cannot access invoices; office staff cannot manage trips or users.
+You can try the complete process without a phone or SMS service.
 
-The driver reports delivery first. A dispatcher or admin reviews the trip and selects **Verify delivery and create billing record**. Verification closes the trip and creates one billing record atomically. The trip then appears in **Ready for billing**. In Billing, select **Prepare invoice**, fill in the customer, dates, charges, payment information, remarks, and signatories, then save. The printable invoice has a unique invoice number, PHP amounts, editable VAT rate (default 12%), and calculated totals and balance. POD is a text reference, not a file attachment. Signatory names are printed fields; dispatcher delivery verification is recorded separately with the user and timestamp.
+### 1. Prepare a driver
 
-When upgrading, run `node server/migrate-workflow.js` from the project root after the existing billing migration. This backs up the configured database to `~/.kargalink-backups` before applying the repeatable `server/workflow-migration.sql`. Set `MYSQLDUMP_PATH` if mysqldump is not at the default XAMPP path on Windows or on PATH on other systems. Restart the API after upgrading. Existing Delivered trips are preserved and receive billing records; existing invoices remain unchanged. Fresh installations include the workflow tables in `schema.sql`.
+1. Sign in as the starter **Driver**, or create one through **Admin > Manage users > Add user** and then sign in as that driver.
+2. Complete the contact number, vehicle type, make and model, plate number, and selfie when prompted. A second contact number is optional.
+3. Use a clear JPEG, PNG, or WebP selfie up to **2 MB**.
+4. Sign out and sign back in as **Admin** or **Dispatcher**.
 
-Dispatchers and admins have **Reports** and **SMS history** pages. Driver delivery reports produce persistent dashboard alerts until verification. See [SMS setup](SMS_SETUP.md) for supported commands, automatic replies, gateway configuration, and report definitions.
+Drivers need complete profiles before they can receive assignments.
 
-Saved invoices can be reopened and updated by office staff or admins. A trip has one invoice; its driver, vehicle, and route are captured when the invoice is created. Trips with invoices cannot be edited or deleted. Concurrent edits are detected; reopen an invoice after a conflict. **Print / Save PDF** becomes available after saving and uses the browser print dialog. Charges and payment records persist in MySQL; this feature does not send invoices or collect payments.
+### 2. Create and assign a trip
 
-Run `node --test server/billing.test.js` to check totals, validation, access control, delivery handoff, saved snapshots, and conflicting saves. The integration test creates and removes a separate `kargalink_billing_test_<pid>` database using the configured MySQL credentials and uses local port 3098.
+1. Open **My trips** and click **Create trip**.
+2. Enter the pickup location, destination, cargo details, and delivery deadline.
+3. If helpful, use **Choose on map** to place pickup and destination pins. Pins are optional.
+4. Save the trip. It appears as **Queued**, meaning it is waiting for a driver.
+5. Click the queued trip, select an available driver, and click **Assign trip**.
 
-## Driver availability, incidents, and monitoring
+The app uses the truck saved for that driver in **Manage trucks**, or the vehicle details in the driver's profile when no truck is assigned. Unavailable drivers and drivers already on active trips cannot receive another assignment.
 
-For existing installations, run `npm run migrate:safety` after the workflow migration, then restart the API. The runner takes a full database backup in `~/.kargalink-backups` before creating the new tables. The migration is additive and safe to repeat. Fresh databases include these tables in `server/schema.sql`.
+### 3. Try the delivery updates
 
-**Operations monitoring** appears on the dispatch dashboard and My trips. Drivers see their own monitoring panel and availability setting. Drivers and dispatch can mark a driver unavailable; the setting persists after a trip ends. Active assignments display **On trip** first. Manually unavailable drivers are excluded from assignment choices and rejected by the assignment API. Availability changes and assignments lock the same driver record to prevent conflicting updates.
+1. Open **SMS simulator** and select your assigned trip.
+2. Choose **ACCEPT** under **Driver update**, then click **Send message**.
+3. Repeat with **START** when the journey begins.
+4. Optionally send **DELAY** to report a delay, then **START** to resume. **ARRIVED** reports arrival.
+5. Send **DELIVERED** when the delivery is finished.
 
-The panel refreshes every 30 seconds while open. Active and queued trips are **Overdue** after their deadline, **At risk** within 60 minutes of the deadline or when marked delayed, and otherwise **On schedule**. Delivery-reported and completed trips are excluded. Warnings use the database clock and local DATETIME deadlines; configure the database and trip-entry devices for the same local timezone. At-risk warnings use deadlines and reported delays, not predicted travel times. An assignment still in Assigned status after 15 minutes is flagged as not accepted; ACCEPT or START clears it. The timer starts at the assignment history entry, falling back to trip creation for legacy records without assignment history. Last real incoming SMS, in-app, and simulator update times are displayed separately.
+Only updates allowed for the current stage are offered. Start the trip before reporting delivery. Drivers can also report progress from their own **My trips** page.
 
-Open a trip's SMS board to submit a **Breakdown**, **Accident**, **Incident**, or **Cargo damage** report. Reports record severity, location, description, affected cargo, reporter, and time. Cargo damage requires affected cargo details. Attach up to two JPEG, PNG, or WebP images, each up to 250 KB. Evidence is accessible only to dispatch/admin and the assigned driver. Dispatch/admin can resolve a report with a required resolution note; the resolver and time remain recorded. Drivers can view and submit only their own trip reports. Reports may also be submitted after delivery when damage is discovered. Trips with reports cannot be deleted.
+The simulator changes saved trip progress and adds entries to the message log. **It does not send real text messages.**
 
-Open reports appear as dashboard alerts and in the incident and damage register, including resolved history. These monitoring alerts are displayed in the application; they do not send automatic SMS. `npm test` includes isolated database checks for permissions, validation, evidence access, monitoring, assignment conflicts, and repeatable migrations.
+### 4. Verify delivery
 
-## CORS configuration
+1. As **Admin** or **Dispatcher**, open the delivery alert or the trip in **My trips**.
+2. Review the delivery and click **Verify delivery and create billing record**.
+3. Confirm when asked.
 
-The API allows credentialed requests from `http://localhost:5173` by default. Set `CORS_ORIGINS` to a comma-separated list of exact frontend origins (including scheme and port) for other deployments, and restart the server. Requests without an Origin header are unaffected.
+The driver's update first changes the status to **Delivery reported**. Verification changes it to **Delivered** and makes it ready for billing. The driver and vehicle become available when delivery is reported, before verification.
 
-The Vite development proxy and the production server use same-origin requests by default. To call the API from a separate origin, set `VITE_API_URL` to the API origin before starting Vite or building the client. For a frontend on a different site, serve both over HTTPS and set `COOKIE_SAME_SITE=none` and `COOKIE_SECURE=true` on the server. Browser third-party cookie policies may still block cross-site sessions.
+### 5. Prepare an invoice
 
-## Using the simulator
+1. Sign in as **Office staff**, or open **Billing** as an admin.
+2. Find the trip under **Ready for billing** and choose **Prepare invoice**.
+3. Fill in the customer, dates, charges, payment details, remarks, and signatory names as needed.
+4. Save the invoice. Use **Print / Save PDF** and choose a printer or **Save as PDF** in the browser dialog.
 
-Create a trip, open it on My trips, and assign an available driver and truck. On the SMS simulator page select the assigned trip, then choose an available driver update. The simulator sends the trip code and update on behalf of the assigned driver. Delivery requires pickup first; delay is available after pickup, and a delayed trip can be resumed to return it to In transit. Delivery releases the driver and truck for another assignment. The log contains incoming messages, assignment notices, and acknowledgments, including rejection reasons.
+The app calculates totals and the balance in Philippine pesos. The editable VAT rate starts at 12%. Saved invoices can be reopened and updated; each trip has one invoice. Payment details are records only: the app does not collect money or send invoices to customers. Proof of delivery (POD) is a text reference rather than an uploaded file.
 
-Public registration requires a selfie, full name, vehicle type, make and model, and plate number, and creates a driver account and linked driver record. Existing and admin-created drivers enter these details when they sign in. Admins can assign a truck to a driver before trip creation under Manage trucks. Trip assignment uses that saved truck, or the driver profile vehicle when no truck has been assigned. Admins have a team overview and can create, view, edit, and delete driver and dispatcher accounts from Manage users. Account roles are fixed when created. Password resets sign the user out of all sessions. Drivers with active trips cannot be deleted; when a deleted driver has trip or message history, their driver record remains available in the simulator to preserve that history. Dispatchers manage trips and assignments from My trips and have access to the SMS simulator. Drivers can access only their assigned trips and update trip progress, but cannot create, assign, edit, or delete trips. Drivers see only their own trips and messages and can report pickup, delay, and delivery from My trips or the SMS simulator. From either simulator, open the trip conversation to exchange custom in-app messages with dispatch. The trip conversation also shows simulated updates and real SMS. In-app messages and simulated updates do not send real SMS; dispatch can explicitly select real SMS when the gateway is configured. They can update their full name and vehicle information on My profile. The default driver account has its own linked driver record. Sessions last seven days; signing out revokes the current session. Passwords are stored as salted scrypt hashes.
+## Other everyday tasks
 
-The simulator and in-app chat do not send real SMS. Configured gateway messages and automatic replies do send real SMS; see [SMS setup](SMS_SETUP.md). For public deployment, use HTTPS, set `COOKIE_SECURE=true`, and add login rate limiting.
+| Task | Where to go and what to do |
+| --- | --- |
+| Manage team accounts | As admin, open **Manage users** to add, edit, or delete accounts. An account's role cannot be changed after creation. Drivers with active trips cannot be deleted. |
+| Manage trucks | As admin, open **Manage trucks**, choose **Add truck**, and enter the plate and model. Select a rider and click **Save assignment**. Unassign them before moving them to another truck. Active trips prevent assignment changes. |
+| Edit a driver's details | As driver, open **My profile** to update the name, contact numbers, vehicle information, and selfie. |
+| Exchange messages | Open an assigned trip's conversation and send an in-app message to dispatch or the driver. These messages do not send text messages to a phone. |
+| Send real text messages | Follow [SMS_SETUP.md](SMS_SETUP.md) first. Dispatch can then choose **Send real SMS** in a trip conversation. An Android gateway phone and working SIM are required; carrier charges may apply. |
+| Share a location | As driver, choose **Update my location** and allow browser location access. This shares a one-time location, rather than continuous tracking. It needs HTTPS or localhost. |
+| Mark a driver unavailable | Use the availability setting on the driver dashboard or in dispatch monitoring. Unavailable drivers cannot be assigned. This setting stays in place after a trip ends. |
+| Check delays and problems | Open **Operations monitoring** for overdue trips, trips at risk, unaccepted assignments, and incident reports. Warnings use deadlines and reported delays rather than predicted travel times. |
+| Report incidents or cargo damage | Open the trip conversation and choose **Report incident or damage**. Enter the type, severity, location, and description. Cargo damage also needs affected cargo details. Attach up to two JPEG, PNG, or WebP images, each up to **250 KB**. Dispatch or admin can resolve reports with a note. |
+| Review delivery performance | As admin or dispatcher, open **Reports**, choose dates, and export CSV if needed. |
+| Review messages | As admin or dispatcher, open **SMS history** for incoming and outgoing messages, including failures and unmatched phone numbers. |
 
-## Map pins
+Drivers see their own trips and messages. Office staff work only in billing. Trips awaiting delivery verification or with billing records cannot be edited or deleted. Trips with incident reports must also be retained.
 
-For an existing database, import `server/trip-map-migration.sql` once before creating trips. In the trip form, choose each location on the map or search for a place, then add any address details needed by the driver. Pins are optional and saved with the trip; trip details and the driver dashboard link to the saved coordinates. The map uses OpenStreetMap tiles and Nominatim search, which require an internet connection and are subject to their usage policies.
+Maps need an internet connection. Dispatch can suggest the nearest available driver when a pickup pin exists and the driver shared a location within the last 30 minutes. This uses straight-line distance. Drivers without recent locations can still be selected manually.
 
-For existing databases, import `server/driver-location-cargo-migration.sql` once to enable driver location and longer cargo descriptions. Drivers can use **Update my location** on their dashboard to share a one-time location with dispatch. Location access requires browser permission and HTTPS or localhost; a plain HTTP LAN address will generally not work. Dispatch suggests the nearest available driver who shared a location in the last 30 minutes, measured in straight-line distance from the pickup pin. Drivers without a recent location can still be selected manually.
+## Start and stop the app
 
-## Docker
+**To use it again:** start MySQL in XAMPP, open a terminal in the project folder, and run:
 
-Install Docker Desktop (including Docker Compose), then run from the project directory:
+```powershell
+npm run dev
+```
 
-```sh
+Open the address shown in the terminal. You do not need to import the database or install packages every time.
+
+**To stop it:** press **Ctrl+C** in the terminal. You can then stop MySQL in XAMPP. Closing the browser alone does not stop the app. Saved work stays in the database.
+
+**localhost** means the computer you are currently using. Opening the same address on a phone will not connect to this computer.
+
+## Common problems
+
+| Problem | What to check |
+| --- | --- |
+| npm is not recognized | Make sure Node.js is installed, close the terminal, and open a new one. |
+| PowerShell says npm.ps1 cannot run | Use `npm.cmd install` and `npm.cmd run dev`, or run the commands in Command Prompt. |
+| The browser cannot open the app | Keep `npm run dev` running and use the exact Local address printed in the terminal. |
+| The app cannot connect to the database | Start MySQL. Check the username, password, port, and database name in `.env`, then restart the app. |
+| A table or column is missing | For a new installation, check that the `server/schema.sql` import finished successfully. For an existing installation, see the upgrade notes below. |
+| A port is already in use | Stop any other copy of the app. The browser usually uses port 5173 and the app server uses 3001. |
+| Sign-in details do not work | Check whether the account settings were customized. Existing passwords stay the same when `.env` changes. Ask an admin to reset a team account if needed. |
+| No driver is available | Complete the driver's profile and check availability and active trips. |
+| A map or location does not appear | Check the internet connection and browser location permission. Phone location sharing usually will not work over a plain HTTP network address. |
+| No text message reaches a phone | In-app chat and the simulator do not send real SMS. For real messages, check the [SMS setup guide](SMS_SETUP.md). |
+
+## Technical setup and upgrades
+
+These options are for whoever maintains the installation. Everyday users can follow the steps above.
+
+### Run without the development server
+
+With Node.js installed, the database ready, `.env` configured, and `npm install` completed, run:
+
+```powershell
+npm run build
+npm start
+```
+
+Open <http://localhost:3001>. Repeat the build after changing the frontend. Keep MySQL running.
+
+### Use Docker instead of XAMPP
+
+With Docker Desktop and Docker Compose installed and running, open a terminal in the project folder and run:
+
+```powershell
 docker compose up --build -d
 ```
 
-Open http://localhost:3001. Compose builds the frontend and API into one container and starts a separate MySQL container. The first startup initializes the `kargalink` database using `server/schema.sql`; database data persists in the `mysql_data` Docker volume. Docker uses its own database, separate from XAMPP. To stop the containers, run `docker compose down`; this keeps the database volume. To see logs, run `docker compose logs -f app`.
+Wait for startup to finish, then open <http://localhost:3001>. Docker runs the app and its own MySQL database, separate from XAMPP. You do not need to import SQL or install Node.js separately for this option.
 
-For a local installation, Compose defaults to the admin credentials listed above. Before the first startup, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in a root `.env` file to choose the initial administrator. You can also set `MYSQL_ROOT_PASSWORD`, `MYSQL_APP_PASSWORD`, and `APP_PORT` (default `3001`) in that file. Compose uses `MYSQL_APP_PASSWORD` for both the database user and app connection; the `DB_*` settings used by a non-Docker setup do not configure the Compose database. Changing database passwords after the volume is initialized does not change MySQL's stored credentials. The SQL initialization script and admin creation run only for a fresh database or a missing admin account, respectively.
+- Stop: `docker compose down`. Saved data remains in the `mysql_data` volume. Deleting this volume deletes the saved database.
+- Start again: `docker compose up -d`.
+- View startup errors: `docker compose logs -f app`. Press Ctrl+C to leave the log view.
 
-SMS gateway and cookie settings can also be supplied in `.env`; see `.env.example` and [SMS setup](SMS_SETUP.md). `SMS_GATEWAY_URL` must be reachable from the app container, so `localhost` refers to the container itself. The Docker setup serves the frontend and API from the same origin; `VITE_API_URL` is not needed.
+Before the first start, you can set account details in the root `.env` using the same account variables as `.env.example`. Docker also accepts `MYSQL_ROOT_PASSWORD`, `MYSQL_APP_PASSWORD`, and `APP_PORT` (default `3001`). Compose supplies its own `DB_*` settings; changing those in `.env` does not configure the Docker database. Changing database passwords after initialization does not update MySQL's stored credentials.
 
-## Truck management
+Docker imports `server/schema.sql` only when its database volume is first created. Existing accounts are preserved. SMS and cookie settings can also be supplied through `.env`. A gateway URL must be reachable from inside the container, where `localhost` refers to the container itself.
 
-For existing installations, run `npm run migrate:fleet` and restart the API. The migration backs up the database and adds a repeatable truck assignment table. Fresh installations include it in `schema.sql`.
+### Upgrading an existing installation
 
-Admins can open **Manage trucks**, add a plate and model, and save a rider assignment before any trip exists. Each truck and rider can have one standing assignment. Unassign a rider before moving them to another truck. Active trips prevent changes to the truck or rider assignment. Trip assignment automatically uses the saved truck, falling back to complete profile vehicle details when no truck is assigned; a truck reserved for another rider cannot be used. Standing assignments persist after delivery and are independent of driver profile edits.
+**Back up the database first. Do not use a fresh setup import as an upgrade procedure.** In phpMyAdmin, select the existing database and use **Export > Quick > SQL > Export/Go** to save a copy.
+
+Apply only the changes your installation is missing, in the order listed. Some SQL files are intended to run once and can fail if imported again. If you are unsure what is installed, have the person maintaining the database check before importing them.
+
+To import a listed SQL file, select the existing database in phpMyAdmin, open **Import**, choose the file, and click **Import/Go**.
+
+| Missing feature | Upgrade file or command |
+| --- | --- |
+| Accounts and sessions | Import `server/auth-migration.sql`. |
+| Roles on an older users table | Import `server/roles-migration.sql` only if the `role` column is missing. Existing accounts become drivers. |
+| Driver records linked to accounts | Import `server/driver-accounts-migration.sql` after roles. |
+| Driver vehicle details | Import `server/driver-vehicle-migration.sql`. |
+| Driver selfies | Import `server/driver-selfie-migration.sql`. |
+| Real SMS and second contact numbers | Import `server/sms-migration.sql`, then `server/secondary-phone-migration.sql`. |
+| Trip map pins | Import `server/trip-map-migration.sql`. |
+| Driver locations and longer cargo descriptions | Import `server/driver-location-cargo-migration.sql`. |
+| Office staff and invoices | Import `server/billing-migration.sql`. |
+| Delivery verification and billing handoff | Run `npm run migrate:workflow` after the billing migration. |
+| Availability, monitoring, and incidents | Run `npm run migrate:safety` after the workflow migration. |
+| Saved truck assignments | Run `npm run migrate:fleet`. |
+| Optional cleanup of retired sample drivers | Run `npm run migrate:accounts` after the fleet migration. Only matching unused samples are removed; linked accounts and history are preserved. |
+
+Run commands from the project folder with MySQL running and `.env` pointing to the intended database. Restart the app afterward. Fresh installations already include these features.
+
+The four migration commands back up the database to your home folder's `.kargalink-backups` directory before applying repeatable changes. They use `C:/xampp/mysql/bin/mysqldump.exe` on Windows or `mysqldump` on PATH elsewhere. Set `MYSQLDUMP_PATH` in `.env` if needed. The workflow migration preserves existing Delivered trips and invoices and creates missing billing records.
+
+### Network settings and checks
+
+- The browser normally uses port `5173`; the API uses `3001`. Vite forwards development requests to the API. The built app serves both from port `3001`.
+- For a separate frontend origin, set `CORS_ORIGINS` to exact allowed origins, separated by commas, including scheme and port. Set `VITE_API_URL` to the API origin before starting Vite or building.
+- For cross-site sessions, use HTTPS, `COOKIE_SAME_SITE=none`, and `COOKIE_SECURE=true`. Browser third-party cookie policies may still block sessions. For public deployment, use HTTPS, secure cookies, and login rate limiting.
+- Keep the database and trip-entry devices in the same local timezone because deadlines use local database date/time values.
+- Sessions last seven days; signing out revokes the current session. Passwords use salted scrypt hashes.
+- See [SMS_SETUP.md](SMS_SETUP.md) for gateway configuration, driver SMS commands, automatic replies, and reporting definitions.
+- Run `npm test` for the automated checks, or `node --test server/billing.test.js` for billing alone. Database integration checks require MySQL access and permission to create and remove separate test databases. The billing integration check uses port `3098`.
