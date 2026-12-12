@@ -1,16 +1,29 @@
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const active="'Assigned','Accepted','In transit','Delayed','Arrived'";
+function vehicleDetails(body) {
+ return [['model','make and model',100],['vehicleType','type',50],['vehicleSize','size',60]].map(([key,label,limit])=>{
+  const value=typeof body[key]==='string'?body[key].trim():'';
+  if(!value||value.length>limit) throw fail(400,'Enter a valid vehicle '+label+'.');
+  return value;
+ });
+}
 
 export function registerFleet(app,{pool,route,transaction}) {
  const adminOnly=(req,_res,next)=>next(req.user.role==='admin'?undefined:fail(403,'Only an admin can manage trucks.'));
  app.post('/api/admin/trucks',adminOnly,route(async(req,res)=>{
   const plate=typeof req.body.plate==='string'?req.body.plate.trim().toUpperCase():'';
-  const model=typeof req.body.model==='string'?req.body.model.trim():'';
-  if(!plate||plate.length>30||!model||model.length>100) throw fail(400,'Enter a plate number and truck model.');
+  if(!plate||plate.length>30) throw fail(400,'Enter a valid plate number.');
+  const details=vehicleDetails(req.body);
   try {
-   const [r]=await pool.query('INSERT INTO trucks (plate,model) VALUES (?,?)',[plate,model]);
+   const [r]=await pool.query('INSERT INTO trucks (plate,model,vehicle_type,vehicle_size) VALUES (?,?,?,?)',[plate,...details]);
    res.status(201).json({id:r.insertId});
   } catch(e) {if(e.code==='ER_DUP_ENTRY') throw fail(409,'A truck with this plate number already exists.');throw e;}
+ }));
+ app.put('/api/admin/trucks/:id',adminOnly,route(async(req,res)=>{
+  const details=vehicleDetails(req.body);
+  const [result]=await pool.query('UPDATE trucks SET model=?,vehicle_type=?,vehicle_size=? WHERE id=?',[...details,req.params.id]);
+  if(!result.affectedRows) throw fail(404,'Truck not found.');
+  res.json({ok:true});
  }));
  app.put('/api/admin/trucks/:id/assignment',adminOnly,route(async(req,res)=>{
   const truckId=Number(req.params.id),driverId=req.body.driverId===null?null:Number(req.body.driverId);

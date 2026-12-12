@@ -1,0 +1,22 @@
+flowchart TB
+  staff["Admin, dispatch, and office browsers"]
+  driver["Driver browser"]
+  frontend["React UI"]
+  subgraph service["Node.js application process"]
+    api["Express API"]
+    worker["SMS outbox worker"]
+  end
+  sql[("MySQL / MariaDB")]
+  sms["Android SMS gateway with SIM"]
+  carrier["Mobile carrier and driver SMS app"]
+  osm["OpenStreetMap and Nominatim"]
+  staff --> frontend
+  driver --> frontend
+  frontend -->|"JSON API and session cookie"| api
+  frontend -.->|"Maps and address search"| osm
+  api <-->|"Transactions"| sql
+  worker <-->|"Pending replies"| sql
+  api -.->|"Send SMS"| sms
+  sms -.->|"Signed callbacks"| api
+  worker -.->|"Automatic replies"| sms
+  sms <-.-> carrier

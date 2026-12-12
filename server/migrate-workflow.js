@@ -4,11 +4,12 @@ import {mkdir,readFile,stat} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import {migrateTripLog} from './trip-log-migration.js';
 dotenv.config();
 
 // Take a full database backup before the additive, repeatable migration.
 const migrationName=process.argv[2]||'workflow';
-if(!['workflow','safety','fleet','accounts'].includes(migrationName)) throw Error('Choose workflow, safety, fleet, or accounts migration.');
+if(!['workflow','safety','fleet','accounts','trip-log'].includes(migrationName)) throw Error('Choose workflow, safety, fleet, accounts, or trip-log migration.');
 const database=process.env.DB_NAME||'kargalink';
 if(!/^\w+$/.test(database)) throw Error('Database name must contain only letters, numbers, and underscores.');
 const directory=path.join(os.homedir(),'.kargalink-backups');
@@ -23,6 +24,7 @@ if((await stat(backup)).size===0) throw Error('Backup is empty. Migration was no
 console.log('Database backup: '+backup);
 const db=await mysql.createConnection({host:process.env.DB_HOST||'localhost',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER||'root',password:process.env.DB_PASSWORD||'',database,multipleStatements:true});
 try {
- await db.query(await readFile(new URL('./'+migrationName+'-migration.sql',import.meta.url),'utf8'));
+ if(migrationName==='trip-log') await migrateTripLog(db);
+ else await db.query(await readFile(new URL('./'+migrationName+'-migration.sql',import.meta.url),'utf8'));
  console.log(migrationName+' migration applied. Existing trips and invoices preserved.');
 } finally {await db.end()}

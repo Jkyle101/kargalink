@@ -1,0 +1,36 @@
+erDiagram
+  direction LR
+  users ||--o{ user_sessions : "authenticates"
+  users o|..o| drivers : "application link via user_id"
+  drivers o|--o{ trips : "assigned driver"
+  trucks o|--o{ trips : "assigned vehicle"
+  drivers ||--o| truck_assignments : "standing assignment"
+  trucks ||--o| truck_assignments : "standing assignment"
+  users o|--o{ truck_assignments : "assigned by"
+  drivers ||--o| driver_availability : "availability"
+  users o|--o{ driver_availability : "updated by"
+  drivers ||--o| driver_selfies : "profile image"
+  driver_selfies ||--o{ driver_selfie_chunks : "image chunks"
+  trips ||--o{ trip_history : "activity events"
+  users {
+    int id PK
+    varchar email UK
+    enum role
+  }
+  drivers {
+    int id PK
+    int user_id UK
+    varchar phone
+  }
+  trips {
+    int id PK
+    varchar code UK
+    int driver_id FK
+    int truck_id FK
+    enum status
+    boolean is_sample
+  }
+  truck_assignments {
+    int truck_id PK,FK
+    int driver_id UK,FK
+  }

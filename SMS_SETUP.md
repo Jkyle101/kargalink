@@ -62,10 +62,11 @@ Re-run these two commands after reconnecting or restarting the phone. Keep the U
 SMS_GATEWAY_URL=http://127.0.0.1:8080
 SMS_GATEWAY_USER=YOUR_GATEWAY_USERNAME
 SMS_GATEWAY_PASSWORD=YOUR_GATEWAY_PASSWORD
+SMS_GATEWAY_PHONE=YOUR_GATEWAY_SIM_NUMBER
 SMS_WEBHOOK_SECRET=YOUR_PHONE_SIGNING_KEY
 ```
 
-3. On the phone, open **Settings > Webhooks > Signing Key**. Copy that exact key into `SMS_WEBHOOK_SECRET`. This key lets Ehncor check that callbacks came from the phone; it is separate from the gateway password.
+3. Set `SMS_GATEWAY_PHONE` to the gateway SIM's number, such as `+639171234567`, to enable **Open phone SMS** for drivers in trip chat. On the phone, open **Settings > Webhooks > Signing Key** and copy that exact key into `SMS_WEBHOOK_SECRET`. The key lets Ehncor check that callbacks came from the phone.
 4. Save `.env`. Stop Ehncor with **Ctrl+C** in its terminal and start it again with `npm run dev` (or your usual start command).
 
 For an older database only, import `server/sms-migration.sql` and `server/secondary-phone-migration.sql` if they have not already been applied. New installations using `server/schema.sql` already include these changes. See the [README upgrade notes](README.md#upgrading-an-existing-installation) before changing an existing database.

@@ -140,7 +140,7 @@ If you kept the settings in `.env.example`, use one of these accounts:
 | Admin | admin@kargalink.local | KargaLinkAdmin123! | Manage the team, trucks, trips, and billing |
 | Dispatcher | dispatcher@kargalink.local | KargaLinkDispatcher123! | Create and assign trips, monitor deliveries, and message drivers |
 | Driver | driver@kargalink.local | KargaLinkDriver123! | View assigned trips and report progress |
-| Office staff | office@kargalink.local | KargaLinkOffice123! | Prepare and print invoices |
+| Office staff | office@kargalink.local | KargaLinkOffice123! | Prepare and print invoices, review trip and SMS history, and export delivery reports |
 
 Start with **Admin** to set up your team. These are shared starter credentials for local setup; choose private passwords before using the app for real work.
 
@@ -164,7 +164,7 @@ Drivers need complete profiles before they can receive assignments.
 ### 2. Create and assign a trip
 
 1. Open **My trips** and click **Create trip**.
-2. Enter the pickup location, destination, cargo details, and delivery deadline.
+2. Enter the booking number, customer, caller, scheduled trip date and time, pickup location, destination, cargo details, and delivery deadline. Enter the trip ticket when it is issued. Multiple trips can share a booking number.
 3. If helpful, use **Choose on map** to place pickup and destination pins. Pins are optional.
 4. Save the trip. It appears as **Queued**, meaning it is waiting for a driver.
 5. Click the queued trip, select an available driver, and click **Assign trip**.
@@ -173,8 +173,8 @@ The app uses the truck saved for that driver in **Manage trucks**, or the vehicl
 
 ### 3. Try the delivery updates
 
-1. Open **SMS simulator** and select your assigned trip.
-2. Choose **ACCEPT** under **Driver update**, then click **Send message**.
+1. Open **SMS simulator**, select an assigned trip, and choose **Open chat**.
+2. Select **ACCEPT** to fill the message, or type the trip code followed by **ACCEPT**. Choose **Send SMS** to see the simulated message and dispatch reply in the chat.
 3. Repeat with **START** when the journey begins.
 4. Optionally send **DELAY** to report a delay, then **START** to resume. **ARRIVED** reports arrival.
 5. Send **DELIVERED** when the delivery is finished.
@@ -195,8 +195,8 @@ The driver's update first changes the status to **Delivery reported**. Verificat
 
 1. Sign in as **Office staff**, or open **Billing** as an admin.
 2. Find the trip under **Ready for billing** and choose **Prepare invoice**.
-3. Fill in the customer, dates, charges, payment details, remarks, and signatory names as needed.
-4. Save the invoice. Use **Print / Save PDF** and choose a printer or **Save as PDF** in the browser dialog.
+3. Review the booking number, trip ticket, scheduled time, customer, caller, driver, and vehicle details copied from the trip. Complete every invoice field, including company and customer details, charges, payment information, proof of delivery reference, remarks, and signatories.
+4. Save the completed invoice. Use **Print / Save PDF** and choose a printer or **Save as PDF** in the browser dialog. Older invoices with missing details open for completion and keep their invoice number.
 
 The app calculates totals and the balance in Philippine pesos. The editable VAT rate starts at 12%. Saved invoices can be reopened and updated; each trip has one invoice. Payment details are records only: the app does not collect money or send invoices to customers. Proof of delivery (POD) is a text reference rather than an uploaded file.
 
@@ -205,7 +205,7 @@ The app calculates totals and the balance in Philippine pesos. The editable VAT 
 | Task | Where to go and what to do |
 | --- | --- |
 | Manage team accounts | As admin, open **Manage users** to add, edit, or delete accounts. An account's role cannot be changed after creation. Drivers with active trips cannot be deleted. |
-| Manage trucks | As admin, open **Manage trucks**, choose **Add truck**, and enter the plate and model. Select a rider and click **Save assignment**. Unassign them before moving them to another truck. Active trips prevent assignment changes. |
+| Manage trucks | As admin, open **Manage trucks**, choose **Add truck**, and enter the plate, make and model, vehicle type, and size or fleet code (for example, 10F or 14F). Use **Edit details** to complete existing trucks. Select a rider and click **Save assignment**. Unassign them before moving them to another truck. Active trips prevent assignment changes. |
 | Edit a driver's details | As driver, open **My profile** to update the name, contact numbers, vehicle information, and selfie. |
 | Exchange messages | Open an assigned trip's conversation and send an in-app message to dispatch or the driver. These messages do not send text messages to a phone. |
 | Send real text messages | Follow [SMS_SETUP.md](SMS_SETUP.md) first. Dispatch can then choose **Send real SMS** in a trip conversation. An Android gateway phone and working SIM are required; carrier charges may apply. |
@@ -213,10 +213,15 @@ The app calculates totals and the balance in Philippine pesos. The editable VAT 
 | Mark a driver unavailable | Use the availability setting on the driver dashboard or in dispatch monitoring. Unavailable drivers cannot be assigned. This setting stays in place after a trip ends. |
 | Check delays and problems | Open **Operations monitoring** for overdue trips, trips at risk, unaccepted assignments, and incident reports. Warnings use deadlines and reported delays rather than predicted travel times. |
 | Report incidents or cargo damage | Open the trip conversation and choose **Report incident or damage**. Enter the type, severity, location, and description. Cargo damage also needs affected cargo details. Attach up to two JPEG, PNG, or WebP images, each up to **250 KB**. Dispatch or admin can resolve reports with a note. |
-| Review delivery performance | As admin or dispatcher, open **Reports**, choose dates, and export CSV if needed. |
-| Review messages | As admin or dispatcher, open **SMS history** for incoming and outgoing messages, including failures and unmatched phone numbers. |
+| Review trip activity | As office staff, open **Trip history**, find a trip, and choose **View history** to see its details and activity. Admins and dispatchers can open a trip in **My trips**. |
+| Review delivery performance | As admin, dispatcher, or office staff, open **Reports**, choose dates, and export CSV if needed. |
+| Review fleet activity | As admin, open **Admin dashboard** for trip volume, driver readiness, and fleet utilization. Select a month on the volume chart to read its counts. |
+| Review billing and payments | As office staff or admin, open **Billing** for invoice counts, billed totals, outstanding balances, and recorded payments grouped by invoice date. |
+| Try a sample invoice | As admin, open **Billing** and choose **Generate sample transaction**. The completed sample opens with an invoice ready to print. Office staff can find it under **Billing → Show → Sample transactions**. **Reset samples** removes generated sample trips and their invoices. Billing totals and delivery reports use regular trips only. |
+| Review messages | As admin, dispatcher, or office staff, open **SMS history** for incoming and outgoing messages, including failures and unmatched phone numbers. |
+| Chat with dispatch or update a trip online | As a driver, open **My trips**, choose a trip, and use **Online chat** over Wi-Fi or mobile data. Use the status buttons in chat to report progress. Choose **SMS** to see the phone texting instructions. |
 
-Drivers see their own trips and messages. Office staff work only in billing. Trips awaiting delivery verification or with billing records cannot be edited or deleted. Trips with incident reports must also be retained.
+Drivers see their own trips and messages. Office staff have read-only access to trip history, SMS history, and delivery reports. Trips awaiting delivery verification or with billing records cannot be edited or deleted. Trips with incident reports must also be retained.
 
 Maps need an internet connection. Dispatch can suggest the nearest available driver when a pickup pin exists and the driver shared a location within the last 30 minutes. This uses straight-line distance. Drivers without recent locations can still be selected manually.
 
@@ -255,7 +260,7 @@ For messages sent to real phone numbers, follow the [step-by-step SMS setup guid
 
 You need an Android gateway phone with a working SIM and SMS credit or a text plan, plus a separate driver phone for testing. For the USB setup, also download [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Get the gateway app through its [official installation and download page](https://docs.sms-gate.app/installation/).
 
-The **SMS simulator** and **In-app message** options work without this setup and do not send carrier SMS. Check the guide's gateway compatibility note if real sending returns a 404 or message-format error.
+The **SMS simulator** and **Online chat** options work without this setup and do not send carrier SMS. Check the guide's gateway compatibility note if real sending returns a 404 or message-format error.
 
 ## Technical setup and upgrades
 
@@ -326,11 +331,12 @@ To import a listed SQL file, select the existing database in phpMyAdmin, open **
 | Delivery verification and billing handoff | Run `npm run migrate:workflow` after the billing migration. |
 | Availability, monitoring, and incidents | Run `npm run migrate:safety` after the workflow migration. |
 | Saved truck assignments | Run `npm run migrate:fleet`. |
+| Trip log fields, vehicle specifications, and sample transactions | Run `npm run migrate:trip-log`. Existing records keep their data. Enter missing vehicle specifications in **Manage trucks**. |
 | Optional cleanup of retired sample drivers | Run `npm run migrate:accounts` after the fleet migration. Only matching unused samples are removed; linked accounts and history are preserved. |
 
 Run commands from the project folder with MySQL running and `.env` pointing to the intended database. Restart the app afterward. Fresh installations already include these features.
 
-The four migration commands back up the database to your home folder's `.kargalink-backups` directory before applying repeatable changes. They use `C:/xampp/mysql/bin/mysqldump.exe` on Windows or `mysqldump` on PATH elsewhere. Set `MYSQLDUMP_PATH` in `.env` if needed. The workflow migration preserves existing Delivered trips and invoices and creates missing billing records.
+The npm migration commands back up the database to your home folder's `.kargalink-backups` directory before applying repeatable changes. They use `C:/xampp/mysql/bin/mysqldump.exe` on Windows or `mysqldump` on PATH elsewhere. Set `MYSQLDUMP_PATH` in `.env` if needed. The workflow migration preserves existing Delivered trips and invoices and creates missing billing records.
 
 ### Network settings and checks
 

@@ -58,7 +58,7 @@ export async function queueReply(c,tripId,driverId,phone,body) {
  await c.query('INSERT INTO sms_messages (trip_id,driver_id,direction,body,status,external_id,phone) VALUES (?,?,?,?,?,?,?)',[tripId,driverId,'Outgoing',body,'Pending','out:'+crypto.randomUUID(),phone]);
 }
 
-export function registerWorkflow(app,{pool,route,transaction,staffOnly}) {
+export function registerWorkflow(app,{pool,route,transaction,staffOnly,recordsOnly}) {
  app.post('/api/trips/:id/verify-delivery',staffOnly,route(async(req,res)=>{
   await transaction(async c=>{
    const [[trip]]=await c.query('SELECT * FROM trips WHERE id=? FOR UPDATE',[req.params.id]);
@@ -73,12 +73,12 @@ export function registerWorkflow(app,{pool,route,transaction,staffOnly}) {
   });
   res.json({ok:true});
  }));
- app.get('/api/sms/history',staffOnly,route(async(req,res)=>{
+ app.get('/api/sms/history',recordsOnly,route(async(req,res)=>{
   const page=Math.max(1,Math.floor(Number(req.query.page)||1));
   const [messages]=await pool.query(`SELECT s.*,t.code trip_code,d.name driver_name FROM sms_messages s LEFT JOIN trips t ON t.id=s.trip_id LEFT JOIN drivers d ON d.id=s.driver_id ORDER BY s.id DESC LIMIT 100 OFFSET ?`,[(page-1)*100]);
   res.json({messages,page});
  }));
- app.get('/api/reports',staffOnly,route(async(req,res)=>{
+ app.get('/api/reports',recordsOnly,route(async(req,res)=>{
   const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
   const {from,to}=req.query;
   if((from&&!validDate(from))||(to&&!validDate(to))||(from&&to&&from>to)) throw fail(400,'Enter a valid date range.');
@@ -88,7 +88,7 @@ export function registerWorkflow(app,{pool,route,transaction,staffOnly}) {
    MIN(CASE WHEN h.event IN ('Delivery completed','Delivery reported; awaiting dispatcher verification') THEN h.created_at END) delivered_at,
    SUM(CASE WHEN h.event='Trip marked delayed' THEN 1 ELSE 0 END) delay_count
    FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trip_history h ON h.trip_id=t.id
-   WHERE (? IS NULL OR t.created_at>=?) AND (? IS NULL OR t.created_at<DATE_ADD(?, INTERVAL 1 DAY))
+   WHERE t.is_sample=FALSE AND (? IS NULL OR t.created_at>=?) AND (? IS NULL OR t.created_at<DATE_ADD(?, INTERVAL 1 DAY))
    GROUP BY t.id ORDER BY t.created_at DESC,t.id DESC`,[from||null,from||null,to||null,to||null]);
   const measured=trips.filter(t=>t.status==='Delivered'&&t.delivered_at);
   const completed=trips.filter(t=>t.status==='Delivered').length;

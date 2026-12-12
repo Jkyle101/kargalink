@@ -1,0 +1,34 @@
+erDiagram
+  direction LR
+  trips o|--o{ messages : "simulator and notices"
+  drivers o|--o{ messages : "participant"
+  trips o|--o{ sms_messages : "SMS and online chat"
+  drivers o|--o{ sms_messages : "participant"
+  trips ||--o| delivery_verifications : "verified delivery"
+  trips ||--o| billing_records : "billing handoff"
+  trips ||--o| invoices : "saved invoice"
+  users o|--o{ delivery_verifications : "verified by"
+  users o|--o{ invoices : "created or updated by"
+  trips ||--o{ trip_reports : "incident or damage"
+  users o|--o{ trip_reports : "reported or resolved by"
+  trip_reports ||--o{ trip_report_evidence : "image attachments"
+  sms_messages {
+    int id PK
+    int trip_id FK
+    int driver_id FK
+    varchar external_id UK
+    varchar status
+  }
+  invoices {
+    int id PK
+    int trip_id UK,FK
+    varchar number UK
+    longtext document
+    int version
+  }
+  trip_reports {
+    int id PK
+    int trip_id FK
+    enum kind
+    enum severity
+  }

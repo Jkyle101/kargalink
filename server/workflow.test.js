@@ -32,7 +32,7 @@ test('real signed SMS, durable replies, delivery verification, reports and migra
   await db.query("UPDATE drivers SET phone='+639175550102' WHERE id=2");
   const [insert]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,status,driver_id) VALUES ('TRIP800001','A','B','Cargo','2099-12-12 12:00','Assigned',1)");
   const id=insert.insertId;
-  child=spawn(process.execPath,['server/index.js'],{env:{...process.env,DB_NAME:database,PORT:'3099',ADMIN_EMAIL:'workflow@example.test',ADMIN_PASSWORD:'WorkflowTest123!',SMS_WEBHOOK_SECRET:'test-secret',SMS_GATEWAY_URL:'http://127.0.0.1:'+gateway.address().port,SMS_GATEWAY_USER:'test',SMS_GATEWAY_PASSWORD:'test'},stdio:['ignore','pipe','pipe']});
+  child=spawn(process.execPath,['server/index.js'],{env:{...process.env,DB_NAME:database,PORT:'3099',ADMIN_EMAIL:'workflow@example.test',ADMIN_PASSWORD:'WorkflowTest123!',SMS_WEBHOOK_SECRET:'test-secret',SMS_GATEWAY_URL:'http://127.0.0.1:'+gateway.address().port,SMS_GATEWAY_USER:'test',SMS_GATEWAY_PASSWORD:'test',SMS_GATEWAY_PHONE:'09175550103'},stdio:['ignore','pipe','pipe']});
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout')),10000);child.stdout.on('data',chunk=>{if(String(chunk).includes('API running')){clearTimeout(timer);resolve()}});child.once('exit',code=>{clearTimeout(timer);reject(Error('Server exited '+code))})});
   const request=async(path,method='GET',body,cookie)=>{
    const r=await fetch('http://localhost:3099/api'+path,{method,headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:body===undefined?undefined:JSON.stringify(body)});
@@ -105,6 +105,43 @@ test('real signed SMS, durable replies, delivery verification, reports and migra
   const [[receipt]]=await db.query('SELECT status FROM sms_messages WHERE id=?',[outgoing[0].id]);assert.equal(receipt.status,'Delivered');
   await sms('',{event:'sms:sent',messageId:outgoing[0].external_id.slice(4)});
   const [[lateReceipt]]=await db.query('SELECT status FROM sms_messages WHERE id=?',[outgoing[0].id]);assert.equal(lateReceipt.status,'Delivered');
+  const [simulation]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,status,driver_id) VALUES ('TRIP800002','A','B','Cargo','2099-12-12 12:00','Assigned',1),('TRIP800003','B','C','Cargo','2099-12-12 12:00','Assigned',1)");
+  const selected=simulation.insertId;
+  const simulate=message=>request('/messages','POST',{tripId:selected,message},admin);
+  const wrongTrip=await simulate('TRIP800003 START');
+  assert.equal(wrongTrip.data.accepted,false);
+  assert.equal(wrongTrip.data.tripId,selected);
+  const invalid=await simulate('START');
+  assert.equal(invalid.data.accepted,false);
+  const accepted=await simulate('TRIP800002 ACCEPT');
+  assert.equal(accepted.data.status,'Accepted');
+  const {messages}= (await request('/trips/'+selected+'/messages','GET',undefined,admin)).data;
+  assert.equal(messages.length,6);
+  assert.ok(messages.every(message=>message.source==='Simulator'));
+  assert.deepEqual(messages.slice(-2).map(message=>[message.direction,message.result]),[['Incoming','Accepted'],['Outgoing','Acknowledgment']]);
+  const [[otherTrip]]=await db.query("SELECT status FROM trips WHERE code='TRIP800003'");
+  assert.equal(otherTrip.status,'Assigned');
+  const [driverUser]=await db.query("INSERT INTO users (name,email,password_hash,role) VALUES ('Online driver','online-driver@example.test','unused','driver')");
+  const token=crypto.randomBytes(32).toString('hex');
+  const driverCookie='kargalink_session='+token;
+  await db.query('INSERT INTO user_sessions (user_id,token_hash,expires_at) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 1 HOUR))',[driverUser.insertId,crypto.createHash('sha256').update(token).digest('hex')]);
+  await db.query('UPDATE drivers SET user_id=? WHERE id=1',[driverUser.insertId]);
+  await db.query("INSERT INTO driver_selfies (driver_id,mime,image) VALUES (1,'image/png','test')");
+  await db.query("UPDATE trips SET driver_id=2 WHERE code='TRIP800003'");
+  const chat='/trips/'+selected+'/chat';
+  const update=action=>request(chat,'POST',{action},driverCookie);
+  assert.equal((await request('/trips/'+selected,'GET',undefined,driverCookie)).data.smsGatewayPhone,'+639175550103');
+  assert.equal((await request(chat,'POST',{message:'Waiting at the loading area'},driverCookie)).status,201);
+  assert.equal((await request(chat,'POST',{action:'START'},admin)).status,403);
+  assert.equal((await request('/trips/'+(selected+1)+'/chat','POST',{action:'START'},driverCookie)).status,404);
+  assert.equal((await update('DELIVERED')).status,409);
+  assert.equal((await update('START')).status,201);
+  const [online]=await db.query("SELECT direction,body,status,phone FROM sms_messages WHERE trip_id=? ORDER BY id",[selected]);
+  assert.deepEqual(online.map(row=>[row.direction,row.body]),[['Incoming','Waiting at the loading area'],['Incoming','TRIP800002 START'],['Outgoing','TRIP800002: Status updated to In transit.']]);
+  assert.ok(online.every(row=>row.status==='In-app'&&row.phone===''));
+  const [[onlineHistory]]=await db.query('SELECT event,source FROM trip_history WHERE trip_id=? ORDER BY id DESC LIMIT 1',[selected]);
+  assert.deepEqual(onlineHistory,{event:'Cargo picked up',source:'Online update'});
+  assert.equal(sends.length,outgoing.length);
  } finally {
   if(child&&child.exitCode===null){child.kill();await once(child,'exit')}
   await new Promise(resolve=>gateway.close(resolve));

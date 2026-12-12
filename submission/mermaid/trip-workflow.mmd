@@ -1,0 +1,18 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Queued
+  Queued --> Assigned: Dispatcher assigns driver and vehicle
+  Assigned --> Accepted: ACCEPT
+  Assigned --> InTransit: START
+  Accepted --> InTransit: START
+  InTransit --> Delayed: DELAY
+  Delayed --> InTransit: START
+  InTransit --> Arrived: ARRIVED
+  Delayed --> Arrived: ARRIVED
+  InTransit --> DeliveryReported: DELIVERED
+  Delayed --> DeliveryReported: DELIVERED
+  Arrived --> DeliveryReported: DELIVERED
+  DeliveryReported --> Delivered: Dispatch verifies and opens billing record
+  Delivered --> [*]
+  state "In transit" as InTransit
+  state "Delivery reported" as DeliveryReported
