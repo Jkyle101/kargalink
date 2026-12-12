@@ -1,4 +1,5 @@
 ﻿import express from 'express';
+import {registerSafety} from './safety.js';
 import {registerBilling} from './billing.js';
 import {applyCommand,queueReply,createSmsWorker,registerWorkflow} from './workflow.js';
 import cors from 'cors';
@@ -14,7 +15,7 @@ const pool = mysql.createPool({ host: process.env.DB_HOST || 'localhost', port: 
 const flushSms=createSmsWorker(pool);
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(origin=>origin.trim()).filter(Boolean);
 app.use('/api', cors({origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)), credentials: true}));
-app.use((req,res,next)=>express.json({limit:((req.path==='/api/auth/register'&&req.method==='POST')||(req.path==='/api/driver/profile'&&req.method==='PUT'))?'3mb':'16kb',verify:(req,_res,buf)=>{req.rawBody=buf;}})(req,res,next));
+app.use((req,res,next)=>express.json({limit:((req.path==='/api/auth/register'&&req.method==='POST')||(req.path==='/api/driver/profile'&&req.method==='PUT'))?'3mb':(/^\/api\/trips\/\d+\/reports$/.test(req.path)&&req.method==='POST')?'1mb':'16kb',verify:(req,_res,buf)=>{req.rawBody=buf;}})(req,res,next));
 const route = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
 const transaction = async fn => { const c = await pool.getConnection(); try { await c.beginTransaction(); const result = await fn(c); await c.commit(); return result; } catch(e) { await c.rollback(); throw e; } finally { c.release(); } };
 const fail = (status,message) => Object.assign(new Error(message), { status });
@@ -168,11 +169,12 @@ app.get('/api/driver/selfie', route(async (req,res)=>{ if(req.user.role!=='drive
 app.post('/api/auth/logout', route(async (req,res)=>{ await pool.query('DELETE FROM user_sessions WHERE token_hash=?',[tokenHash(req.sessionToken)]); res.clearCookie('kargalink_session',{httpOnly:true,sameSite:cookieOptions.sameSite,secure:cookieOptions.secure,path:'/'}); res.json({ok:true}); }));
 const staffOnly = (req,res,next) => { if(!['admin','dispatcher'].includes(req.user.role)) return next(fail(403,'Only staff can perform this action.')); next(); };
 registerWorkflow(app,{pool,route,transaction,staffOnly});
+registerSafety(app,{pool,route,transaction,staffOnly});
 const tripQuery = `SELECT t.*, d.name driver_name, d.phone driver_phone, d.secondary_phone driver_secondary_phone, d.vehicle_type driver_vehicle_type, d.latitude driver_latitude, d.longitude driver_longitude, d.location_updated_at driver_location_updated_at, v.plate truck_plate, v.model truck_model FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id`;
 app.get('/api/dashboard', route(async (req,res) => {
  if(req.user.role==='driver') { const [[driver]]=await pool.query('SELECT d.id,d.name,d.phone,d.secondary_phone,d.vehicle_type,d.vehicle_model,d.vehicle_plate, EXISTS(SELECT 1 FROM driver_selfies s WHERE s.driver_id=d.id) has_selfie FROM drivers d WHERE d.user_id=?',[req.user.id]); if(!driver) return res.json({trips:[],drivers:[],trucks:[],messages:[],driverLinked:false}); const [trips]=await pool.query(`${tripQuery} WHERE t.driver_id=? ORDER BY t.created_at DESC, t.id DESC`,[driver.id]); const [messages]=await pool.query('SELECT m.*, d.name driver_name FROM messages m JOIN drivers d ON d.id=m.driver_id WHERE m.driver_id=? ORDER BY m.id DESC LIMIT 100',[driver.id]); return res.json({trips,drivers:[],trucks:[],messages,driverLinked:true,driver}); }
  const [trips] = await pool.query(`${tripQuery} ORDER BY t.created_at DESC, t.id DESC`);
- const [drivers] = await pool.query(`SELECT d.*, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (d.vehicle_plate IS NOT NULL AND v.plate=d.vehicle_plate)) AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM drivers d LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
+ const [drivers] = await pool.query(`SELECT d.*, COALESCE(a.unavailable,0) unavailable, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (d.vehicle_plate IS NOT NULL AND v.plate=d.vehicle_plate)) AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM drivers d LEFT JOIN driver_availability a ON a.driver_id=d.id LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
  const [trucks] = await pool.query(`SELECT v.*, EXISTS(SELECT 1 FROM trips t WHERE t.truck_id=v.id AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM trucks v ORDER BY v.plate`);
  const [messages] = await pool.query(`SELECT m.*, d.name driver_name, t.code trip_code FROM messages m LEFT JOIN drivers d ON d.id=m.driver_id LEFT JOIN trips t ON t.id=m.trip_id ORDER BY m.id DESC LIMIT 100`);
  let accounts=null; if(req.user.role==='admin') { const [rows]=await pool.query('SELECT role, COUNT(*) count FROM users GROUP BY role'); accounts=Object.fromEntries(rows.map(row=>[row.role,row.count])); }
@@ -219,7 +221,7 @@ app.put('/api/trips/:id', staffOnly, route(async (req,res) => {
  res.json({ok:true});
 }));
 app.delete('/api/trips/:id', staffOnly, route(async (req,res) => {
- await transaction(async c=>{const [[trip]]=await c.query('SELECT id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); if(trip.status==='Delivery reported') throw fail(409,'Verify this delivery before changing the trip.'); const [[invoice]]=await c.query('SELECT trip_id id FROM billing_records WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with billing records cannot be deleted.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); if(trip.status==='Delivery reported') throw fail(409,'Verify this delivery before changing the trip.'); const [[invoice]]=await c.query('SELECT trip_id id FROM billing_records WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with billing records cannot be deleted.'); const [[report]]=await c.query('SELECT id FROM trip_reports WHERE trip_id=? LIMIT 1',[trip.id]); if(report) throw fail(409,'Trips with incident or damage reports must be retained.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
  res.json({ok:true});
 }));
 app.post('/api/trips', staffOnly, route(async (req,res) => {
@@ -230,6 +232,7 @@ app.post('/api/trips/:id/assign', staffOnly, route(async (req,res) => {
  const {driverId}=req.body; if(!Number.isInteger(Number(driverId)) || Number(driverId)<=0) throw fail(400,'Select a driver.');
  await transaction(async c => { const [[t]]=await c.query('SELECT * FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!t) throw fail(404,'Trip not found'); if(t.status!=='Queued') throw fail(409,'Only queued trips can be assigned.');
  const [[d]]=await c.query('SELECT * FROM drivers WHERE id=? FOR UPDATE',[driverId]); if(!d) throw fail(400,'Driver not found.');
+ const [[availability]]=await c.query('SELECT unavailable FROM driver_availability WHERE driver_id=?',[d.id]); if(availability?.unavailable) throw fail(409,'This driver is manually unavailable.');
  if(!d.vehicle_type?.trim() || !d.vehicle_model?.trim() || !d.vehicle_plate?.trim()) throw fail(400,'The driver must complete their vehicle details before being assigned.');
  await c.query('INSERT INTO trucks (plate,model) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id',[d.vehicle_plate.trim(),d.vehicle_model.trim()]);
  const [[v]]=await c.query('SELECT * FROM trucks WHERE plate=? FOR UPDATE',[d.vehicle_plate.trim()]);

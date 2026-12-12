@@ -35,6 +35,18 @@ Saved invoices can be reopened and updated by office staff or admins. A trip has
 
 Run `node --test server/billing.test.js` to check totals, validation, access control, delivery handoff, saved snapshots, and conflicting saves. The integration test creates and removes a separate `kargalink_billing_test_<pid>` database using the configured MySQL credentials and uses local port 3098.
 
+## Driver availability, incidents, and monitoring
+
+For existing installations, run `npm run migrate:safety` after the workflow migration, then restart the API. The runner takes a full database backup in `~/.kargalink-backups` before creating the new tables. The migration is additive and safe to repeat. Fresh databases include these tables in `server/schema.sql`.
+
+**Operations monitoring** appears on the dispatch dashboard and My trips. Drivers see their own monitoring panel and availability setting. Drivers and dispatch can mark a driver unavailable; the setting persists after a trip ends. Active assignments display **On trip** first. Manually unavailable drivers are excluded from assignment choices and rejected by the assignment API. Availability changes and assignments lock the same driver record to prevent conflicting updates.
+
+The panel refreshes every 30 seconds while open. Active and queued trips are **Overdue** after their deadline, **At risk** within 60 minutes of the deadline or when marked delayed, and otherwise **On schedule**. Delivery-reported and completed trips are excluded. Warnings use the database clock and local DATETIME deadlines; configure the database and trip-entry devices for the same local timezone. At-risk warnings use deadlines and reported delays, not predicted travel times. An assignment still in Assigned status after 15 minutes is flagged as not accepted; ACCEPT or START clears it. The timer starts at the assignment history entry, falling back to trip creation for legacy records without assignment history. Last real incoming SMS, in-app, and simulator update times are displayed separately.
+
+Open a trip's SMS board to submit a **Breakdown**, **Accident**, **Incident**, or **Cargo damage** report. Reports record severity, location, description, affected cargo, reporter, and time. Cargo damage requires affected cargo details. Attach up to two JPEG, PNG, or WebP images, each up to 250 KB. Evidence is accessible only to dispatch/admin and the assigned driver. Dispatch/admin can resolve a report with a required resolution note; the resolver and time remain recorded. Drivers can view and submit only their own trip reports. Reports may also be submitted after delivery when damage is discovered. Trips with reports cannot be deleted.
+
+Open reports appear as dashboard alerts and in the incident and damage register, including resolved history. These monitoring alerts are displayed in the application; they do not send automatic SMS. `npm test` includes isolated database checks for permissions, validation, evidence access, monitoring, assignment conflicts, and repeatable migrations.
+
 ## CORS configuration
 
 The API allows credentialed requests from `http://localhost:5173` by default. Set `CORS_ORIGINS` to a comma-separated list of exact frontend origins (including scheme and port) for other deployments, and restart the server. Requests without an Origin header are unaffected.

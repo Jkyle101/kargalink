@@ -1,23 +1,19 @@
 import crypto from 'node:crypto';
 
 export const activeStatuses=['Assigned','Accepted','In transit','Delayed','Arrived'];
-export const commandPattern=/^(?:(TRIP\d+)\s+)?(ACCEPT|START|DELAY|ARRIVED|DELIVERED|PICKED UP|IN TRANSIT|DELAYED)$/i;
+export const commandPattern=/^(TRIP\d{1,26})\s+(ACCEPT|START|DELAY|ARRIVED|DELIVERED|PICKED UP|IN TRANSIT|DELAYED)$/i;
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 
 // Both real SMS and the simulator use the same locked, transactional state machine.
 export async function applyCommand(c,driverId,body,source) {
- const match=body.match(commandPattern);
- const code=body.match(/^(TRIP\d+)\b/i)?.[1];
+ const match=typeof body==='string'?body.match(commandPattern):null;
+ const code=match?.[1];
  let trip;
  if(code) [[trip]]=await c.query('SELECT * FROM trips WHERE code=? FOR UPDATE',[code.toUpperCase()]);
- else {
-  const [trips]=await c.query("SELECT * FROM trips WHERE driver_id=? AND status IN ('Assigned','Accepted','In transit','Delayed','Arrived','Delivery reported') ORDER BY id DESC LIMIT 2 FOR UPDATE",[driverId]);
-  if(trips.length===1) trip=trips[0];
- }
  let reason='',next='',event='';
  const action=match?.[2].toUpperCase();
  if(!match) reason='Use a trip code followed by ACCEPT, START, DELAY, ARRIVED, or DELIVERED';
- else if(!trip) reason='Unknown or ambiguous trip; include your trip code';
+ else if(!trip) reason='Unknown trip code; check your Trip ID';
  else if(trip.driver_id!==driverId) reason='This trip is assigned to another driver';
  else if(action==='ACCEPT'&&trip.status==='Assigned') {next='Accepted';event='Driver accepted trip'}
  else if(['START','PICKED UP'].includes(action)&&['Assigned','Accepted'].includes(trip.status)) {next='In transit';event='Cargo picked up'}

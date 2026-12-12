@@ -28,6 +28,7 @@ test('real signed SMS, durable replies, delivery verification, reports and migra
   await db.query(migration);await db.query(migration);
   const [[backfill]]=await db.query('SELECT COUNT(*) count FROM billing_records WHERE trip_id=?',[legacy.insertId]);assert.equal(backfill.count,1);
   await db.query("UPDATE drivers SET phone='+639175550101',secondary_phone='+639185550101' WHERE id=1");
+  await db.query("UPDATE drivers SET phone='+639175550102' WHERE id=2");
   const [insert]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,status,driver_id) VALUES ('TRIP800001','A','B','Cargo','2099-12-12 12:00','Assigned',1)");
   const id=insert.insertId;
   child=spawn(process.execPath,['server/index.js'],{env:{...process.env,DB_NAME:database,PORT:'3099',ADMIN_EMAIL:'workflow@example.test',ADMIN_PASSWORD:'WorkflowTest123!',SMS_WEBHOOK_SECRET:'test-secret',SMS_GATEWAY_URL:'http://127.0.0.1:'+gateway.address().port,SMS_GATEWAY_USER:'test',SMS_GATEWAY_PASSWORD:'test'},stdio:['ignore','pipe','pipe']});
@@ -48,16 +49,31 @@ test('real signed SMS, durable replies, delivery verification, reports and migra
   assert.equal((await sms('ACCEPT',{timestamp:'1'})).status,401);
   assert.equal(await status(),'Assigned');
   assert.equal((await request('/trips/'+id+'/verify-delivery','POST',{},admin)).status,409);
-  // Out-of-order and wrong-driver commands never advance the trip.
-  await sms('TRIP800001 DELIVERED');assert.equal(await status(),'Assigned');
-  await sms('TRIP800001 START',{sender:'09175550102'});assert.equal(await status(),'Assigned');
+  // Neither invalid Trip IDs nor unauthorized phone numbers can change status or history.
+  const unchanged=async(message,options)=>{
+   const [[before]]=await db.query('SELECT COUNT(*) count FROM trip_history WHERE trip_id=?',[id]);
+   assert.equal((await sms(message,options)).status,204);
+   assert.equal(await status(),'Assigned');
+   const [[after]]=await db.query('SELECT COUNT(*) count FROM trip_history WHERE trip_id=?',[id]);
+   assert.equal(after.count,before.count);
+  };
+  for(const message of ['ACCEPT','START','DELIVERED','TRIP800001x START','800001 START','TRIP999999 START','TRIP800001 START extra','TRIP800001 DELIVERED']) await unchanged(message);
+  await unchanged('TRIP800001 START',{sender:'09175550102'});
+  await unchanged('TRIP800001 START',{sender:'09179999999'});
+  await unchanged('TRIP800001 START',{sender:'invalid phone'});
+  // A shared number is ambiguous even if one matching driver owns the trip.
+  await db.query("UPDATE drivers SET secondary_phone='+639175550101' WHERE id=2");
+  await unchanged('TRIP800001 START');
+  await db.query('UPDATE drivers SET secondary_phone=NULL WHERE id=2');
+  const missingId=await request('/messages','POST',{driverId:1,message:'START'},admin);
+  assert.equal(missingId.data.accepted,false);assert.equal(await status(),'Assigned');
   for(const [command,expected] of [['ACCEPT','Accepted'],['START','In transit'],['DELAY','Delayed'],['START','In transit'],['ARRIVED','Arrived'],['DELIVERED','Delivery reported']]){
    const messageId='command-'+command+'-'+(++sequence);
-   const text=command==='ACCEPT'?command:'TRIP800001 '+command;
-   assert.equal((await sms(text,{messageId,sender:'09185550101'})).status,204);
+   const text='TRIP800001 '+command;
+   assert.equal((await sms(text,{messageId,sender:command==='ACCEPT'?'09175550101':'09185550101'})).status,204);
    assert.equal(await status(),expected);
    const [[before]]=await db.query('SELECT COUNT(*) count FROM sms_messages');
-   await sms(text,{messageId,sender:'09185550101'});
+   await sms(text,{messageId,sender:command==='ACCEPT'?'09175550101':'09185550101'});
    const [[after]]=await db.query('SELECT COUNT(*) count FROM sms_messages');assert.equal(after.count,before.count);
   }
   assert.equal((await request('/billing','GET',undefined,admin)).data.trips.some(t=>t.id===id),false);

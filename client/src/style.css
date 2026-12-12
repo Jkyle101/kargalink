@@ -130,3 +130,14 @@ button:focus-visible,a:focus-visible,[role="link"]:focus-visible{outline:2px sol
 .progress-steps { overflow-x: auto; gap: 10px; padding-bottom: 8px; }
 .progress-steps li { min-width: 88px; }
 .progress-label { white-space: normal; }
+
+.safety-monitor,.safety-reports{margin-bottom:24px}.safety-monitor details{margin-top:16px}.safety-monitor summary{cursor:pointer;font-weight:600;padding:8px 0}.safety-monitor p,.safety-reports p{font-size:13px;line-height:1.6}.safety-alert{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e5e7eb}.safety-alert span{font-size:13px}.safety-form{display:grid;gap:14px;padding:16px 0}.safety-form textarea,.safety-report textarea{min-height:90px;width:100%;resize:vertical}.safety-report{border-top:1px solid #e5e7eb;padding:18px 0}.report-description{white-space:pre-wrap;overflow-wrap:anywhere}.report-evidence{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}.report-evidence img{max-width:240px;max-height:200px;object-fit:contain}.safety-monitor .log-heading,.safety-reports .log-heading{gap:12px;flex-wrap:wrap}
+
+@media(max-width:650px){
+ .topbar .breadcrumb{min-width:0;flex:1;font-size:0;gap:0}
+ .topbar .breadcrumb>svg{display:none}
+ .topbar .breadcrumb strong{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .topbar .top-right{flex-shrink:0;gap:6px}
+ .topbar .top-right .avatar{margin-left:8px;font-size:11px}
+ .topbar .top-right>.logout:not(:last-child){display:none}
+}

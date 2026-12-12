@@ -7,11 +7,13 @@ import path from 'node:path';
 dotenv.config();
 
 // Take a full database backup before the additive, repeatable migration.
+const migrationName=process.argv[2]||'workflow';
+if(!['workflow','safety'].includes(migrationName)) throw Error('Choose workflow or safety migration.');
 const database=process.env.DB_NAME||'kargalink';
 if(!/^\w+$/.test(database)) throw Error('Database name must contain only letters, numbers, and underscores.');
 const directory=path.join(os.homedir(),'.kargalink-backups');
 await mkdir(directory,{recursive:true});
-const backup=path.join(directory,database+'-workflow-'+new Date().toISOString().replace(/[:.]/g,'-')+'.sql');
+const backup=path.join(directory,database+'-'+migrationName+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.sql');
 const executable=process.env.MYSQLDUMP_PATH||(process.platform==='win32'?'C:/xampp/mysql/bin/mysqldump.exe':'mysqldump');
 await new Promise((resolve,reject)=>{
  const child=spawn(executable,['--host='+ (process.env.DB_HOST||'localhost'),'--port='+(process.env.DB_PORT||'3306'),'--user='+(process.env.DB_USER||'root'),'--single-transaction','--skip-lock-tables','--result-file='+backup,database],{env:{...process.env,MYSQL_PWD:process.env.DB_PASSWORD||''},windowsHide:true,stdio:['ignore','ignore','pipe']});
@@ -21,6 +23,6 @@ if((await stat(backup)).size===0) throw Error('Backup is empty. Migration was no
 console.log('Database backup: '+backup);
 const db=await mysql.createConnection({host:process.env.DB_HOST||'localhost',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER||'root',password:process.env.DB_PASSWORD||'',database,multipleStatements:true});
 try {
- await db.query(await readFile(new URL('./workflow-migration.sql',import.meta.url),'utf8'));
- console.log('Workflow migration applied. Existing trips and invoices preserved.');
+ await db.query(await readFile(new URL('./'+migrationName+'-migration.sql',import.meta.url),'utf8'));
+ console.log(migrationName+' migration applied. Existing trips and invoices preserved.');
 } finally {await db.end()}

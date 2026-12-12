@@ -26,7 +26,7 @@ From a uniquely registered driver phone, use the assigned trip's actual code:
 | `TRIP102 ARRIVED` | Report arrival after transit or a delay |
 | `TRIP102 DELIVERED` | Report delivery; await dispatcher verification |
 
-Commands are case insensitive. The trip code can be omitted when exactly one active or reported trip matches the driver. `PICKED UP`, `DELAYED`, and `IN TRANSIT` remain supported as legacy aliases. Starting directly from Assigned is supported for existing drivers. Delivery requires starting the trip first; reporting arrival is optional.
+Commands are case insensitive. Every status update requires an explicit Trip ID (for example, `TRIP102 START`), even when the driver has only one active trip. The sender must match exactly one driver's registered primary or secondary phone number, and that driver must be assigned to the specified trip. Missing, malformed, unknown, or another driver's Trip ID cannot change trip status or status history. `PICKED UP`, `DELAYED`, and `IN TRANSIT` remain supported as legacy aliases. Starting directly from Assigned is supported for existing drivers. Delivery requires starting the trip first; reporting arrival is optional.
 
 The system automatically replies to incoming messages from a uniquely registered driver, with an acknowledgment, rejection reason, location result, or ordinary-message receipt. Unknown or shared numbers are logged without automatically replying. Duplicate incoming webhook IDs produce neither duplicate status changes nor duplicate replies. Free text does not change trip status.
 
