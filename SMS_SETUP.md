@@ -16,4 +16,22 @@ A normal SMS does not include GPS coordinates. During an active trip, a driver c
 
 ### Trip progress by SMS
 
-From a uniquely registered driver phone, send `TRIP102 PICKED UP`, `TRIP102 DELAYED`, `TRIP102 IN TRANSIT`, or `TRIP102 DELIVERED`, using the assigned trip's actual code. Pickup is accepted after assignment, delay after pickup, resuming after a delay, and delivery after pickup or delay. The progress tracker refreshes with the trip status. Other messages do not change the status.
+From a uniquely registered driver phone, use the assigned trip's actual code:
+
+| SMS | Result |
+| --- | --- |
+| `TRIP102 ACCEPT` | Acknowledge the assignment |
+| `TRIP102 START` | Start the trip, or resume after a delay |
+| `TRIP102 DELAY` | Report a delay while in transit |
+| `TRIP102 ARRIVED` | Report arrival after transit or a delay |
+| `TRIP102 DELIVERED` | Report delivery; await dispatcher verification |
+
+Commands are case insensitive. The trip code can be omitted when exactly one active or reported trip matches the driver. `PICKED UP`, `DELAYED`, and `IN TRANSIT` remain supported as legacy aliases. Starting directly from Assigned is supported for existing drivers. Delivery requires starting the trip first; reporting arrival is optional.
+
+The system automatically replies to incoming messages from a uniquely registered driver, with an acknowledgment, rejection reason, location result, or ordinary-message receipt. Unknown or shared numbers are logged without automatically replying. Duplicate incoming webhook IDs produce neither duplicate status changes nor duplicate replies. Free text does not change trip status.
+
+Automatic replies are saved as Pending before sending. A background worker submits them when the gateway is configured and reachable. Gateway rejection is recorded as Failed; an uncertain network outcome is recorded as Unknown. Such sends are not automatically retried, to avoid duplicate carrier messages. If the process stops while a message is Submitting, check the gateway before any manual resend. Delivery receipts update the outgoing history; a late sent callback cannot overwrite a delivered receipt.
+
+Dispatcher workspaces show delivery alerts and refresh every 10 seconds. Open the trip, review the delivery, and select **Verify delivery and create billing record**. Verification closes the trip and atomically creates one billing record. Office staff then prepare the invoice. A reported delivery releases the driver and vehicle for another assignment, while the delivery remains pending verification. Operations cannot edit or delete a trip awaiting verification or a trip with a billing record.
+
+**SMS history** provides paginated incoming/outgoing history, including unmatched numbers, automatic replies, send failures, and in-app entries. **Reports** provides creation-date filters, completed deliveries, delay events, on-time rates, average delivery duration, and CSV export. Timing uses the driver's delivery report rather than the time the dispatcher verifies it. Historical deliveries without timing events are excluded from timing metrics.

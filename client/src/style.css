@@ -120,3 +120,13 @@ button:focus-visible,a:focus-visible,[role="link"]:focus-visible{outline:2px sol
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+.delivery-alert { margin-bottom: 20px; border-left: 4px solid #8b7510; }
+.delivery-alert button { margin: 8px 8px 0 0; }
+.report-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin: 20px 0; }
+.sms-history-body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 400px; }
+.badge.accepted,.badge.arrived { background: #e8f0ff; color: #185080; }
+.badge.delivery-reported { background: #fff1c2; color: #745900; }
+.progress-steps { overflow-x: auto; gap: 10px; padding-bottom: 8px; }
+.progress-steps li { min-width: 88px; }
+.progress-label { white-space: normal; }

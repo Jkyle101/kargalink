@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
+import mysql from 'mysql2/promise';
+import dotenv from 'dotenv';
+dotenv.config();
+
+test('real signed SMS, durable replies, delivery verification, reports and migration preservation',{timeout:30000},async()=>{
+ const database='kargalink_workflow_test_'+process.pid;
+ assert.match(database,/^kargalink_workflow_test_\d+$/);
+ const db=await mysql.createConnection({host:process.env.DB_HOST||'localhost',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER||'root',password:process.env.DB_PASSWORD||'',multipleStatements:true,dateStrings:true});
+ const sends=[];
+ const gateway=http.createServer(async(req,res)=>{
+  let body='';for await(const chunk of req)body+=chunk;
+  assert.equal(req.headers.authorization,'Basic '+Buffer.from('test:test').toString('base64'));
+  sends.push(JSON.parse(body));res.writeHead(202,{'Content-Type':'application/json'});res.end('{}');
+ });
+ let child;
+ try {
+  gateway.listen(0,'127.0.0.1');await once(gateway,'listening');
+  await db.query((await readFile(new URL('./schema.sql',import.meta.url),'utf8')).replaceAll('kargalink',database));
+  const [legacy]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,status) VALUES ('TRIP800000','A','B','Old delivery','2026-12-12 12:00','Delivered')");
+  const migration=await readFile(new URL('./workflow-migration.sql',import.meta.url),'utf8');
+  await db.query(migration);await db.query(migration);
+  const [[backfill]]=await db.query('SELECT COUNT(*) count FROM billing_records WHERE trip_id=?',[legacy.insertId]);assert.equal(backfill.count,1);
+  await db.query("UPDATE drivers SET phone='+639175550101',secondary_phone='+639185550101' WHERE id=1");
+  const [insert]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,status,driver_id) VALUES ('TRIP800001','A','B','Cargo','2099-12-12 12:00','Assigned',1)");
+  const id=insert.insertId;
+  child=spawn(process.execPath,['server/index.js'],{env:{...process.env,DB_NAME:database,PORT:'3099',ADMIN_EMAIL:'workflow@example.test',ADMIN_PASSWORD:'WorkflowTest123!',SMS_WEBHOOK_SECRET:'test-secret',SMS_GATEWAY_URL:'http://127.0.0.1:'+gateway.address().port,SMS_GATEWAY_USER:'test',SMS_GATEWAY_PASSWORD:'test'},stdio:['ignore','pipe','pipe']});
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timeout')),10000);child.stdout.on('data',chunk=>{if(String(chunk).includes('API running')){clearTimeout(timer);resolve()}});child.once('exit',code=>{clearTimeout(timer);reject(Error('Server exited '+code))})});
+  const request=async(path,method='GET',body,cookie)=>{
+   const r=await fetch('http://localhost:3099/api'+path,{method,headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+   return {status:r.status,data:r.status===204?null:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};
+  };
+  const admin=(await request('/auth/login','POST',{email:'workflow@example.test',password:'WorkflowTest123!'})).cookie;
+  let sequence=0;
+  const sms=async(message,{messageId='msg-'+(++sequence),sender='09175550101',valid=true,event='sms:received',timestamp=String(Math.floor(Date.now()/1000))}={})=>{
+   const body=JSON.stringify({event,deviceId:'test-device',payload:{sender,message,messageId}});
+   const signature=crypto.createHmac('sha256','test-secret').update(body).update(timestamp).digest('hex');
+   return fetch('http://localhost:3099/api/sms/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Timestamp':timestamp,'X-Signature':valid?signature:'0'.repeat(64)},body});
+  };
+  const status=async()=>{const [[t]]=await db.query('SELECT status FROM trips WHERE id=?',[id]);return t.status};
+  assert.equal((await sms('ACCEPT',{valid:false})).status,401);
+  assert.equal((await sms('ACCEPT',{timestamp:'1'})).status,401);
+  assert.equal(await status(),'Assigned');
+  assert.equal((await request('/trips/'+id+'/verify-delivery','POST',{},admin)).status,409);
+  // Out-of-order and wrong-driver commands never advance the trip.
+  await sms('TRIP800001 DELIVERED');assert.equal(await status(),'Assigned');
+  await sms('TRIP800001 START',{sender:'09175550102'});assert.equal(await status(),'Assigned');
+  for(const [command,expected] of [['ACCEPT','Accepted'],['START','In transit'],['DELAY','Delayed'],['START','In transit'],['ARRIVED','Arrived'],['DELIVERED','Delivery reported']]){
+   const messageId='command-'+command+'-'+(++sequence);
+   const text=command==='ACCEPT'?command:'TRIP800001 '+command;
+   assert.equal((await sms(text,{messageId,sender:'09185550101'})).status,204);
+   assert.equal(await status(),expected);
+   const [[before]]=await db.query('SELECT COUNT(*) count FROM sms_messages');
+   await sms(text,{messageId,sender:'09185550101'});
+   const [[after]]=await db.query('SELECT COUNT(*) count FROM sms_messages');assert.equal(after.count,before.count);
+  }
+  assert.equal((await request('/billing','GET',undefined,admin)).data.trips.some(t=>t.id===id),false);
+  const dashboard=(await request('/dashboard','GET',undefined,admin)).data;
+  assert.equal(dashboard.trips.find(t=>t.id===id).status,'Delivery reported');
+  assert.equal((await request('/trips/'+id,'DELETE',undefined,admin)).status,409);
+  const verified=await Promise.all([1,2].map(()=>request('/trips/'+id+'/verify-delivery','POST',{},admin)));
+  assert.deepEqual(verified.map(r=>r.status),[200,200]);assert.equal(await status(),'Delivered');
+  const ready=(await request('/billing','GET',undefined,admin)).data.trips.find(t=>t.id===id);assert.ok(ready.billing_record_id);assert.equal(ready.invoice_id,null);
+  const report=(await request('/reports','GET',undefined,admin)).data;
+  assert.equal(report.summary.completed,2);assert.equal(report.summary.delayedTrips,1);assert.equal(report.summary.delayEvents,1);assert.equal(report.summary.onTimeRate,100);assert.equal(report.summary.measuredDeliveries,1);
+  assert.equal((await request('/reports?from=2026-02-30','GET',undefined,admin)).status,400);
+  assert.equal((await request('/reports?from=2099-01-01','GET',undefined,admin)).data.summary.total,0);
+  // Ordinary texts and unknown senders remain searchable, including unmatched messages.
+  await sms('Customer is unloading');await sms('Unregistered driver message',{sender:'09179999999'});
+  const history=(await request('/sms/history','GET',undefined,admin)).data.messages;
+  assert.ok(history.some(m=>m.phone==='+639179999999'&&!m.trip_id));
+  // Wait only for this local mock's queued outbox; no external gateway is contacted.
+  for(let attempt=0;attempt<80;attempt++){
+   const [[pending]]=await db.query("SELECT COUNT(*) count FROM sms_messages WHERE status IN ('Pending','Submitting')");
+   if(!pending.count)break;
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  const [outgoing]=await db.query("SELECT * FROM sms_messages WHERE direction='Outgoing'");
+  assert.ok(outgoing.length>=8);assert.equal(sends.length,outgoing.length);assert.ok(outgoing.every(m=>m.status==='Queued'));
+  assert.ok(sends.some(m=>m.message.includes('Awaiting dispatcher verification')));
+  await sms('',{event:'sms:delivered',messageId:outgoing[0].external_id.slice(4)});
+  const [[receipt]]=await db.query('SELECT status FROM sms_messages WHERE id=?',[outgoing[0].id]);assert.equal(receipt.status,'Delivered');
+  await sms('',{event:'sms:sent',messageId:outgoing[0].external_id.slice(4)});
+  const [[lateReceipt]]=await db.query('SELECT status FROM sms_messages WHERE id=?',[outgoing[0].id]);assert.equal(lateReceipt.status,'Delivered');
+ } finally {
+  if(child&&child.exitCode===null){child.kill();await once(child,'exit')}
+  await new Promise(resolve=>gateway.close(resolve));
+  await db.query('DROP DATABASE `'+database+'`');await db.end();
+ }
+});

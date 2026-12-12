@@ -52,8 +52,13 @@ test('billing workflow, role permissions, snapshots, and concurrent saves', {tim
   assert.equal((await request('/billing','GET',undefined,office)).data.trips.length,0);
   assert.equal((await request('/billing/trips/'+id,'PUT',{document:fixture(),version:0},office)).status,409);
   assert.equal((await request('/messages','POST',{driverId:1,message:'TRIP999001 DELIVERED'},dispatcher)).data.accepted,true);
+  assert.equal((await request('/billing','GET',undefined,office)).data.trips.length,0);
+  assert.equal((await request('/trips/'+id+'/verify-delivery','POST',{},office)).status,403);
+  const verified=await Promise.all([admin,dispatcher].map(cookie=>request('/trips/'+id+'/verify-delivery','POST',{},cookie)));
+  assert.deepEqual(verified.map(r=>r.status),[200,200]);
+  const [[records]]=await db.query('SELECT COUNT(*) count FROM billing_records WHERE trip_id=?',[id]);assert.equal(records.count,1);
   let ready=await request('/billing','GET',undefined,office);assert.equal(ready.data.trips.length,1);assert.equal(ready.data.trips[0].invoice_id,null);
-  let details=await request('/billing/trips/'+id,'GET',undefined,office);assert.equal(details.data.history[0].event,'Delivery completed');
+  let details=await request('/billing/trips/'+id,'GET',undefined,office);assert.equal(details.data.history.at(-1).event,'Delivery completed');
   assert.equal((await request('/billing/trips/'+id,'PUT',{document:fixture(),version:0},dispatcher)).status,403);
   assert.equal((await request('/billing/trips/'+id,'PUT',{document:fixture(),version:0},office)).status,200);
   details=(await request('/billing/trips/'+id,'GET',undefined,admin)).data;

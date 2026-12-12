@@ -1,5 +1,6 @@
 ﻿import express from 'express';
 import {registerBilling} from './billing.js';
+import {applyCommand,queueReply,createSmsWorker,registerWorkflow} from './workflow.js';
 import cors from 'cors';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 dotenv.config();
 const app = express();
 const pool = mysql.createPool({ host: process.env.DB_HOST || 'localhost', port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'kargalink', connectionLimit: 10, dateStrings: true });
+const flushSms=createSmsWorker(pool);
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map(origin=>origin.trim()).filter(Boolean);
 app.use('/api', cors({origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)), credentials: true}));
 app.use((req,res,next)=>express.json({limit:((req.path==='/api/auth/register'&&req.method==='POST')||(req.path==='/api/driver/profile'&&req.method==='PUT'))?'3mb':'16kb',verify:(req,_res,buf)=>{req.rawBody=buf;}})(req,res,next));
@@ -30,21 +32,31 @@ app.post('/api/sms/webhook', route(async (req,res)=>{
   await transaction(async c=>{
    const [drivers]=await c.query('SELECT id FROM drivers WHERE phone=? OR secondary_phone=?',[from,from]);
    let driverId=null,tripId=null;
-   if(drivers.length===1) { driverId=drivers[0].id; const [trips]=await c.query("SELECT id FROM trips WHERE driver_id=? AND status IN ('Assigned','In transit','Delayed') ORDER BY id DESC LIMIT 2",[driverId]); if(trips.length===1) tripId=trips[0].id; }
+   if(drivers.length===1) { driverId=drivers[0].id; const [trips]=await c.query("SELECT id FROM trips WHERE driver_id=? AND status IN ('Assigned','Accepted','In transit','Delayed','Arrived') ORDER BY id DESC LIMIT 2",[driverId]); if(trips.length===1) tripId=trips[0].id; }
    const [inserted]=await c.query("INSERT IGNORE INTO sms_messages (trip_id,driver_id,direction,body,status,external_id,phone) VALUES (?,?,?,?,?,?,?)",[tripId,driverId,'Incoming',body.slice(0,500),'Received',`in:${deviceId}:${payload.messageId}`,from]);
-   const update=body.match(/^(TRIP\d+)\s+(PICKED UP|IN TRANSIT|DELAYED|DELIVERED)$/i);
-   if(inserted.affectedRows && tripId && update) {
-    const [[trip]]=await c.query('SELECT id,code,status,driver_id FROM trips WHERE id=? FOR UPDATE',[tripId]);
-    const action=update[2].toUpperCase();
-    const next=trip && trip.driver_id===driverId && trip.code.toUpperCase()===update[1].toUpperCase() ? (action==='PICKED UP'&&trip.status==='Assigned'?'In transit':action==='IN TRANSIT'&&trip.status==='Delayed'?'In transit':action==='DELAYED'&&trip.status==='In transit'?'Delayed':action==='DELIVERED'&&['In transit','Delayed'].includes(trip.status)?'Delivered':'') : '';
-    if(next) { await c.query('UPDATE trips SET status=? WHERE id=?',[next,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,next==='In transit'?(action==='IN TRANSIT'?'Trip resumed':'Cargo picked up'):next==='Delayed'?'Trip marked delayed':'Delivery completed','SMS']); }
-    await c.query('UPDATE sms_messages SET status=? WHERE id=?',[next?'Status updated: '+next:'Status update rejected',inserted.insertId]);
+   if(inserted.affectedRows && driverId) {
+    let result;
+    if(!/^LOCATION\b/i.test(body)) {
+     result=await applyCommand(c,driverId,body,'SMS');
+     // Keep arbitrary texts in the conversation; commands receive an acknowledgment or reason.
+     const isCommand=/^(?:TRIP\d+\s+)?(?:ACCEPT|START|DELAY|ARRIVED|DELIVERED|PICKED UP|IN TRANSIT|DELAYED)\b/i.test(body);
+     const reply=isCommand?result.reply:'Message received by dispatch. For trip updates send your trip code followed by ACCEPT, START, DELAY, ARRIVED, or DELIVERED.';
+     await c.query('UPDATE sms_messages SET trip_id=?,status=? WHERE id=?',[result.tripId||tripId,result.accepted?'Status updated: '+result.status:isCommand?'Status update rejected':'Received',inserted.insertId]);
+     await queueReply(c,result.tripId||tripId,driverId,from,reply);
+    }
    }
    const location=body.match(/^LOCATION\s+(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/i);
-   if(inserted.affectedRows && tripId && location) { const lat=Number(location[1]),lng=Number(location[2]); if(lat>=-90&&lat<=90&&lng>=-180&&lng<=180) await c.query('UPDATE drivers SET latitude=?,longitude=?,location_updated_at=NOW() WHERE id=?',[lat,lng,driverId]); }
+   if(inserted.affectedRows && driverId && /^LOCATION\b/i.test(body)) {
+    const lat=Number(location?.[1]),lng=Number(location?.[2]);
+    const valid=tripId&&location&&lat>=-90&&lat<=90&&lng>=-180&&lng<=180;
+    if(valid) await c.query('UPDATE drivers SET latitude=?,longitude=?,location_updated_at=NOW() WHERE id=?',[lat,lng,driverId]);
+    await queueReply(c,tripId,driverId,from,valid?'Location received.':'Location rejected. During an active trip, send LOCATION latitude, longitude with valid coordinates.');
+   }
   });
+  flushSms().catch(e=>console.error('SMS outbox:',e.message));
  } else if(['sms:sent','sms:delivered','sms:failed'].includes(event) && payload?.messageId) {
-  await pool.query('UPDATE sms_messages SET status=? WHERE external_id=? AND direction=?',[event==='sms:sent'?'Sent':event==='sms:delivered'?'Delivered':'Failed',`out:${payload.messageId}`,'Outgoing']);
+  const status=event==='sms:sent'?'Sent':event==='sms:delivered'?'Delivered':'Failed';
+  await pool.query("UPDATE sms_messages SET status=? WHERE external_id=? AND direction='Outgoing' AND (status<>'Delivered' OR ?='Delivered') AND (?<>'Sent' OR status<>'Failed')",[status,`out:${payload.messageId}`,status,status]);
  }
  res.sendStatus(204);
 }));
@@ -125,8 +137,8 @@ app.put('/api/admin/users/:id', adminOnly, route(async (req,res)=>{
 app.delete('/api/admin/users/:id', adminOnly, route(async (req,res)=>{
  await transaction(async c=>{ const [[user]]=await c.query("SELECT id FROM users WHERE id=? AND role IN ('driver','dispatcher','office_staff') FOR UPDATE",[req.params.id]); if(!user) throw fail(404,'User not found.');
  const [[driver]]=await c.query('SELECT id FROM drivers WHERE user_id=? FOR UPDATE',[user.id]);
- if(driver) { const [[active]]=await c.query("SELECT COUNT(*) count FROM trips WHERE driver_id=? AND status IN ('Assigned','In transit','Delayed')",[driver.id]); if(active.count) throw fail(409,'This driver has an active trip. Complete it before deleting the account.');
- const [[history]]=await c.query('SELECT (SELECT COUNT(*) FROM trips WHERE driver_id=?) + (SELECT COUNT(*) FROM messages WHERE driver_id=?) count',[driver.id,driver.id]);
+ if(driver) { const [[active]]=await c.query("SELECT COUNT(*) count FROM trips WHERE driver_id=? AND status IN ('Assigned','Accepted','In transit','Delayed','Arrived')",[driver.id]); if(active.count) throw fail(409,'This driver has an active trip. Complete it before deleting the account.');
+ const [[history]]=await c.query('SELECT (SELECT COUNT(*) FROM trips WHERE driver_id=?) + (SELECT COUNT(*) FROM messages WHERE driver_id=?) + (SELECT COUNT(*) FROM sms_messages WHERE driver_id=?) count',[driver.id,driver.id,driver.id]);
  if(history.count) await c.query('UPDATE drivers SET user_id=NULL WHERE id=?',[driver.id]); else await c.query('DELETE FROM drivers WHERE id=?',[driver.id]); }
  await c.query('DELETE FROM users WHERE id=?',[user.id]); }); res.json({ok:true});
 }));
@@ -155,12 +167,13 @@ app.put('/api/driver/profile', route(async (req,res)=>{
 app.get('/api/driver/selfie', route(async (req,res)=>{ if(req.user.role!=='driver') throw fail(403,'Only drivers can view their selfie.'); const [[photo]]=await pool.query('SELECT s.driver_id,s.mime,s.image FROM driver_selfies s JOIN drivers d ON d.id=s.driver_id WHERE d.user_id=?',[req.user.id]); if(!photo) throw fail(404,'Selfie not found.'); const [chunks]=await pool.query('SELECT image FROM driver_selfie_chunks WHERE driver_id=? ORDER BY sequence',[photo.driver_id]); const image=chunks.length?Buffer.concat(chunks.map(chunk=>chunk.image)):photo.image; res.set({'Content-Type':photo.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}).send(image); }));
 app.post('/api/auth/logout', route(async (req,res)=>{ await pool.query('DELETE FROM user_sessions WHERE token_hash=?',[tokenHash(req.sessionToken)]); res.clearCookie('kargalink_session',{httpOnly:true,sameSite:cookieOptions.sameSite,secure:cookieOptions.secure,path:'/'}); res.json({ok:true}); }));
 const staffOnly = (req,res,next) => { if(!['admin','dispatcher'].includes(req.user.role)) return next(fail(403,'Only staff can perform this action.')); next(); };
+registerWorkflow(app,{pool,route,transaction,staffOnly});
 const tripQuery = `SELECT t.*, d.name driver_name, d.phone driver_phone, d.secondary_phone driver_secondary_phone, d.vehicle_type driver_vehicle_type, d.latitude driver_latitude, d.longitude driver_longitude, d.location_updated_at driver_location_updated_at, v.plate truck_plate, v.model truck_model FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id`;
 app.get('/api/dashboard', route(async (req,res) => {
  if(req.user.role==='driver') { const [[driver]]=await pool.query('SELECT d.id,d.name,d.phone,d.secondary_phone,d.vehicle_type,d.vehicle_model,d.vehicle_plate, EXISTS(SELECT 1 FROM driver_selfies s WHERE s.driver_id=d.id) has_selfie FROM drivers d WHERE d.user_id=?',[req.user.id]); if(!driver) return res.json({trips:[],drivers:[],trucks:[],messages:[],driverLinked:false}); const [trips]=await pool.query(`${tripQuery} WHERE t.driver_id=? ORDER BY t.created_at DESC, t.id DESC`,[driver.id]); const [messages]=await pool.query('SELECT m.*, d.name driver_name FROM messages m JOIN drivers d ON d.id=m.driver_id WHERE m.driver_id=? ORDER BY m.id DESC LIMIT 100',[driver.id]); return res.json({trips,drivers:[],trucks:[],messages,driverLinked:true,driver}); }
  const [trips] = await pool.query(`${tripQuery} ORDER BY t.created_at DESC, t.id DESC`);
- const [drivers] = await pool.query(`SELECT d.*, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (d.vehicle_plate IS NOT NULL AND v.plate=d.vehicle_plate)) AND t.status IN ('Assigned','In transit','Delayed')) busy FROM drivers d LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
- const [trucks] = await pool.query(`SELECT v.*, EXISTS(SELECT 1 FROM trips t WHERE t.truck_id=v.id AND t.status IN ('Assigned','In transit','Delayed')) busy FROM trucks v ORDER BY v.plate`);
+ const [drivers] = await pool.query(`SELECT d.*, (d.location_updated_at >= NOW() - INTERVAL 30 MINUTE) location_recent, EXISTS(SELECT 1 FROM trips t LEFT JOIN trucks v ON v.id=t.truck_id WHERE (t.driver_id=d.id OR (d.vehicle_plate IS NOT NULL AND v.plate=d.vehicle_plate)) AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM drivers d LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IS NULL OR u.role='driver' ORDER BY d.name`);
+ const [trucks] = await pool.query(`SELECT v.*, EXISTS(SELECT 1 FROM trips t WHERE t.truck_id=v.id AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) busy FROM trucks v ORDER BY v.plate`);
  const [messages] = await pool.query(`SELECT m.*, d.name driver_name, t.code trip_code FROM messages m LEFT JOIN drivers d ON d.id=m.driver_id LEFT JOIN trips t ON t.id=m.trip_id ORDER BY m.id DESC LIMIT 100`);
  let accounts=null; if(req.user.role==='admin') { const [rows]=await pool.query('SELECT role, COUNT(*) count FROM users GROUP BY role'); accounts=Object.fromEntries(rows.map(row=>[row.role,row.count])); }
  res.json({trips,drivers,trucks,messages,accounts});
@@ -177,14 +190,14 @@ app.post('/api/trips/:id/chat', route(async (req,res)=>{
  const body=typeof req.body.message==='string'?req.body.message.trim():''; if(!body || body.length>500) throw fail(400,'Enter a message of up to 500 characters.');
  await transaction(async c=>{const [[trip]]=await c.query('SELECT id,driver_id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip || !trip.driver_id) throw fail(404,'Assigned trip not found.');
  if(req.user.role==='driver') {const [[driver]]=await c.query('SELECT id FROM drivers WHERE user_id=?',[req.user.id]); if(!driver || driver.id!==trip.driver_id) throw fail(404,'Trip not found.');}
- if(!['Assigned','In transit','Delayed'].includes(trip.status)) throw fail(409,'Messages can only be sent while a trip is active.');
+ if(!['Assigned','Accepted','In transit','Delayed','Arrived'].includes(trip.status)) throw fail(409,'Messages can only be sent while a trip is active.');
  await c.query('INSERT INTO sms_messages (trip_id,driver_id,direction,body,status,external_id,phone) VALUES (?,?,?,?,?,?,?)',[trip.id,trip.driver_id,req.user.role==='driver'?'Incoming':'Outgoing',body,'In-app', 'chat:'+crypto.randomUUID(),'']);});
  res.status(201).json({ok:true});
 }));
 app.post('/api/trips/:id/sms', staffOnly, route(async (req,res)=>{
  const body=typeof req.body.message==='string'?req.body.message.trim():''; if(!body || body.length>500) throw fail(400,'Enter a message of up to 500 characters.');
  const [[trip]]=await pool.query(`${tripQuery} WHERE t.id=?`,[req.params.id]); if(!trip || !trip.driver_id) throw fail(404,'Assigned trip not found.');
- if(!['Assigned','In transit','Delayed'].includes(trip.status)) throw fail(409,'SMS conversations are available while a trip is active.');
+ if(!['Assigned','Accepted','In transit','Delayed','Arrived'].includes(trip.status)) throw fail(409,'SMS conversations are available while a trip is active.');
  const phone=req.body.contact==='secondary'?phoneNumber(trip.driver_secondary_phone):phoneNumber(trip.driver_phone); if(req.body.contact && !['primary','secondary'].includes(req.body.contact)) throw fail(400,'Select a valid contact number.'); if(!phone) throw fail(400,'The driver must add a valid contact number to their profile.');
  const [[phoneCount]]=await pool.query('SELECT COUNT(*) count FROM drivers WHERE phone=? OR secondary_phone=?',[phone,phone]); if(phoneCount.count!==1) throw fail(409,'This mobile number is shared by multiple drivers. Update the driver profiles before sending SMS.');
  const {SMS_GATEWAY_URL:url,SMS_GATEWAY_USER:user,SMS_GATEWAY_PASSWORD:password}=process.env; if(!url || !user || !password) throw fail(503,'SMS gateway is not configured.');
@@ -202,11 +215,11 @@ const tripDetails = body => {
 };
 app.put('/api/trips/:id', staffOnly, route(async (req,res) => {
  const values=tripDetails(req.body);
- await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); const [[invoice]]=await c.query('SELECT id FROM invoices WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with invoices cannot be edited.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=? WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); if(trip.status==='Delivery reported') throw fail(409,'Verify this delivery before changing the trip.'); const [[invoice]]=await c.query('SELECT trip_id id FROM billing_records WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with billing records cannot be edited.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=? WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
  res.json({ok:true});
 }));
 app.delete('/api/trips/:id', staffOnly, route(async (req,res) => {
- await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); const [[invoice]]=await c.query('SELECT id FROM invoices WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with invoices cannot be deleted.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); if(trip.status==='Delivery reported') throw fail(409,'Verify this delivery before changing the trip.'); const [[invoice]]=await c.query('SELECT trip_id id FROM billing_records WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with billing records cannot be deleted.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
  res.json({ok:true});
 }));
 app.post('/api/trips', staffOnly, route(async (req,res) => {
@@ -220,16 +233,18 @@ app.post('/api/trips/:id/assign', staffOnly, route(async (req,res) => {
  if(!d.vehicle_type?.trim() || !d.vehicle_model?.trim() || !d.vehicle_plate?.trim()) throw fail(400,'The driver must complete their vehicle details before being assigned.');
  await c.query('INSERT INTO trucks (plate,model) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id',[d.vehicle_plate.trim(),d.vehicle_model.trim()]);
  const [[v]]=await c.query('SELECT * FROM trucks WHERE plate=? FOR UPDATE',[d.vehicle_plate.trim()]);
- const [[busy]]=await c.query("SELECT COUNT(*) count FROM trips WHERE status IN ('Assigned','In transit','Delayed') AND (driver_id=? OR truck_id=?)",[driverId,v.id]); if(busy.count) throw fail(409,'This driver or vehicle is already assigned to an active trip.');
+ const [[busy]]=await c.query("SELECT COUNT(*) count FROM trips WHERE status IN ('Assigned','Accepted','In transit','Delayed','Arrived') AND (driver_id=? OR truck_id=?)",[driverId,v.id]); if(busy.count) throw fail(409,'This driver or vehicle is already assigned to an active trip.');
  await c.query("UPDATE trips SET driver_id=?, truck_id=?, status='Assigned' WHERE id=?",[driverId,v.id,t.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[t.id,`Assigned to ${d.name} - ${v.plate}`,'Dispatch']); await c.query('INSERT INTO messages (trip_id,driver_id,direction,body,result) VALUES (?,?,?,?,?)',[t.id,d.id,'Outgoing',`Assignment: ${t.code}. Pick up at ${t.pickup} and deliver to ${t.destination}. Vehicle: ${v.plate}.`,'Assignment notice']); }); res.json({ok:true});
 }));
 app.post('/api/messages', route(async (req,res) => {
  let driverId=Number(req.body.driverId); if(req.user.role==='driver') { const [[driver]]=await pool.query('SELECT id FROM drivers WHERE user_id=?',[req.user.id]); if(!driver) throw fail(403,'Your account is not linked to a driver record.'); driverId=driver.id; } const body=typeof req.body.message==='string'?req.body.message.trim():''; if(!driverId || !body || body.length>500) throw fail(400,'Select a driver and enter a message (up to 500 characters).');
- const result=await transaction(async c => { const [[driver]]=await c.query('SELECT * FROM drivers WHERE id=?',[driverId]); if(!driver) throw fail(400,'Driver not found.'); const match=body.toUpperCase().match(/^(TRIP\d+)\s+(PICKED UP|IN TRANSIT|DELAYED|DELIVERED)$/); const codeMatch=body.toUpperCase().match(/^(TRIP\d+)\b/); let trip=null, reason='', next=''; if(codeMatch) { [[trip]]=await c.query('SELECT * FROM trips WHERE code=? FOR UPDATE',[codeMatch[1]]); }
- if(!match) reason='Use TRIP code followed by PICKED UP, IN TRANSIT, DELAYED, or DELIVERED'; else if(!trip) reason='Unknown trip'; else if(trip.driver_id!==driverId) reason='Wrong driver'; else if(match[2]==='PICKED UP' && trip.status==='Assigned') next='In transit'; else if(match[2]==='IN TRANSIT' && trip.status==='Delayed') next='In transit'; else if(match[2]==='DELAYED' && trip.status==='In transit') next='Delayed'; else if(match[2]==='DELIVERED' && ['In transit','Delayed'].includes(trip.status)) next='Delivered'; else if(match[2]==='DELIVERED' && ['Queued','Assigned'].includes(trip.status)) reason='Pickup required before delivery'; else reason=`Update not allowed while trip is ${trip.status}`;
- await c.query('INSERT INTO messages (trip_id,driver_id,direction,body,result) VALUES (?,?,?,?,?)',[trip?.id || null,driverId,'Incoming',body,reason || 'Accepted']);
- if(next) { await c.query('UPDATE trips SET status=? WHERE id=?',[next,trip.id]); const event=next==='In transit'?(match[2]==='IN TRANSIT'?'Trip resumed':'Cargo picked up'):next==='Delayed'?'Trip marked delayed':'Delivery completed'; await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,event,'Simulated SMS']); }
- const reply=reason ? `Update rejected: ${reason}.` : `${trip.code} update received. Status: ${next}.`; await c.query('INSERT INTO messages (trip_id,driver_id,direction,body,result) VALUES (?,?,?,?,?)',[trip?.id || null,driverId,'Outgoing',reply,reason?'Rejection':'Acknowledgment']); return {accepted:!reason, reason, status:next}; }); res.json(result);
+ const result=await transaction(async c=>{
+  const [[driver]]=await c.query('SELECT id FROM drivers WHERE id=?',[driverId]); if(!driver) throw fail(400,'Driver not found.');
+  const result=await applyCommand(c,driverId,body,'Simulated SMS');
+  await c.query('INSERT INTO messages (trip_id,driver_id,direction,body,result) VALUES (?,?,?,?,?)',[result.tripId,driverId,'Incoming',body,result.accepted?'Accepted':result.reason]);
+  await c.query('INSERT INTO messages (trip_id,driver_id,direction,body,result) VALUES (?,?,?,?,?)',[result.tripId,driverId,'Outgoing',result.reply,result.accepted?'Acknowledgment':'Rejection']);
+  return result;
+ }); res.json(result);
 }));
 app.use('/api', (_req,res)=>res.status(404).json({error:'Not found'}));
 const dist=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../dist'); app.use(express.static(dist)); app.get('*',(_req,res)=>res.sendFile(path.join(dist,'index.html')));
@@ -245,5 +260,6 @@ const ensureDefaultAdmin = async () => {
  try { await pool.query("INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,'admin')",[name,email,salt+':'+hash]); console.log('Default admin account created.'); }
  catch(e) { if(e.code!=='ER_DUP_ENTRY') throw e; const [[user]]=await pool.query('SELECT role FROM users WHERE email=?',[email]); if(user?.role!=='admin') console.warn('Default admin email is already used by a non-admin account; it was not changed.'); }
 };
+const smsTimer=setInterval(()=>flushSms().catch(e=>console.error('SMS outbox:',e.message)),5000); smsTimer.unref();
 ensureDefaultAdmin().then(()=>app.listen(Number(process.env.PORT || 3001),()=>console.log(`Ehncor API running on port ${process.env.PORT || 3001}`))).catch(err=>{console.error('Cannot initialize default admin:',err.message);process.exitCode=1;pool.end();});
 

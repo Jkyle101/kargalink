@@ -37,7 +37,7 @@ export function invoiceDocument(body) {
 export function registerBilling(app,{pool,route,transaction}) {
  const billingOnly=(req,_res,next)=>['admin','office_staff'].includes(req.user.role)?next():next(fail(403,'Only office staff and admins can access billing.'));
  app.get('/api/billing',billingOnly,route(async(_req,res)=>{
-  const [trips]=await pool.query(`SELECT t.id,t.code,t.pickup,t.destination,t.status,d.name driver_name,v.plate truck_plate,i.id invoice_id,i.number invoice_number,i.updated_at FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id LEFT JOIN invoices i ON i.trip_id=t.id WHERE t.status='Delivered' ORDER BY t.id DESC`);
+  const [trips]=await pool.query(`SELECT t.id,t.code,t.pickup,t.destination,t.status,b.id billing_record_id,b.created_at billing_created_at,d.name driver_name,v.plate truck_plate,i.id invoice_id,i.number invoice_number,i.updated_at FROM trips t JOIN billing_records b ON b.trip_id=t.id LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id LEFT JOIN invoices i ON i.trip_id=t.id WHERE t.status='Delivered' ORDER BY t.id DESC`);
   res.json({trips});
  }));
  app.get('/api/billing/trips/:id',billingOnly,route(async(req,res)=>{
@@ -51,7 +51,8 @@ export function registerBilling(app,{pool,route,transaction}) {
   const document=invoiceDocument(req.body.document||{});
   await transaction(async c=>{
    const [[trip]]=await c.query(`SELECT t.id,t.code,t.pickup,t.destination,t.status,d.name driver_name,d.vehicle_type,v.plate truck_plate,v.model truck_model FROM trips t LEFT JOIN drivers d ON d.id=t.driver_id LEFT JOIN trucks v ON v.id=t.truck_id WHERE t.id=? FOR UPDATE`,[req.params.id]);
-   if(!trip||trip.status!=='Delivered') throw fail(409,'Only delivered, closed trips are ready for billing.');
+   const [[record]]=await c.query('SELECT id FROM billing_records WHERE trip_id=?',[req.params.id]);
+   if(!trip||trip.status!=='Delivered'||!record) throw fail(409,'Only delivered, closed trips are ready for billing.');
    const [[existing]]=await c.query('SELECT id,version,document FROM invoices WHERE trip_id=? FOR UPDATE',[trip.id]);
    if((existing?.version||0)!==req.body.version) throw fail(409,'This invoice changed. Return to billing and reopen it before saving.');
    document.trip=existing?JSON.parse(existing.document).trip:trip;
