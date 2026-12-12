@@ -82,7 +82,7 @@ export function registerWorkflow(app,{pool,route,transaction,staffOnly}) {
   const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
   const {from,to}=req.query;
   if((from&&!validDate(from))||(to&&!validDate(to))||(from&&to&&from>to)) throw fail(400,'Enter a valid date range.');
-  const [trips]=await pool.query(`SELECT t.id,t.code,t.status,t.deadline,t.created_at,d.name driver_name,
+  const [trips]=await pool.query(`SELECT t.id,t.code,t.status,t.deadline,t.created_at,t.driver_id,d.name driver_name,
    MIN(CASE WHEN h.event='Cargo picked up' THEN h.created_at END) started_at,
    MIN(CASE WHEN h.event='Driver arrived' THEN h.created_at END) arrived_at,
    MIN(CASE WHEN h.event IN ('Delivery completed','Delivery reported; awaiting dispatcher verification') THEN h.created_at END) delivered_at,

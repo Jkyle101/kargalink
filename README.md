@@ -24,6 +24,7 @@ For this setup, install **Node.js and XAMPP**. The tools below link to their off
 | --- | --- | --- |
 | Node.js and npm | [Download Node.js](https://nodejs.org/en/download) | Run the app and install its packages. npm is included. |
 | XAMPP | [Download XAMPP for Windows](https://www.apachefriends.org/download.html) | Run the database and open phpMyAdmin to import or back up saved data. |
+| Visual Studio Code (optional) | [Download VS Code](https://code.visualstudio.com/download) | Open the project folder, edit settings, and run commands in one window. |
 | PowerShell, File Explorer, and Notepad | Already included with Windows | Enter commands, manage project files, and edit settings. |
 | Browser | Use your installed browser, such as Edge | Open the app and phpMyAdmin. |
 
@@ -59,7 +60,19 @@ phpMyAdmin is included in XAMPP; you do not need to download it separately. XAMP
 3. To edit a settings file, right-click it and choose **Open with > Notepad**. Save with **Ctrl+S**.
 4. To enter commands, open **PowerShell** from the Start menu. Type or paste each command and press **Enter**. Use the `cd` command in step 5 below to select the project folder first. If your path contains spaces, put it in double quotes.
 
-You can use your existing browser to open the addresses in this guide. No separate code editor is required.
+You can use your existing browser to open the addresses in this guide. Notepad is enough for editing settings; you can also use VS Code as explained below.
+
+**Install and use Visual Studio Code (optional)**
+
+1. Open the [VS Code download page](https://code.visualstudio.com/download). Under **Windows**, choose **User Installer** for your computer: **x64** for most Intel/AMD computers or **Arm64** for Windows on ARM.
+2. Open the downloaded installer, accept the license, and keep the default installation folder. Keep **Add to PATH** selected if shown, then click **Install** and **Finish**. See the [official Windows installation guide](https://code.visualstudio.com/docs/setup/windows) if needed.
+3. Open **Visual Studio Code** from the Start menu.
+4. Choose **File > Open Folder**, select `C:\xampp\htdocs\kargalink` (or your project location), and click **Select Folder**. If asked about workspace trust, trust the folder only if you trust the project files you received.
+5. The left **Explorer** panel lists the project files. Click `.env.example` to view the sample settings. To create your settings file, right-click it, choose **Copy**, right-click an empty area in the Explorer, choose **Paste**, and rename the copy to `.env`. If `.env` already exists, open that file instead. Edit the connection details in step 4 below and press **Ctrl+S** to save.
+6. Choose **Terminal > New Terminal**. A command area opens at the bottom, normally already in the project folder. Use it for the commands in this guide. See the [official terminal guide](https://code.visualstudio.com/docs/terminal/basics) for more help.
+7. When you reach step 5 below, run `npm install`, wait for it to finish, then run `npm run dev` in that terminal. Open the Local address shown in your browser. Keep VS Code and its terminal open while the app runs; press **Ctrl+C** in the terminal to stop it.
+
+VS Code is optional. No extensions are required for these setup steps. You still need Node.js and XAMPP when following this installation method.
 
 An internet connection is needed to install the app's packages and use maps or place searches. Real text messages need a separate, optional setup.
 
@@ -86,7 +99,7 @@ This creates all the tables needed for a new installation and adds four sample t
 1. Open the project folder in File Explorer.
 2. Turn on **View > Show > File name extensions** if extensions are hidden.
 3. Copy `.env.example` in the same folder and rename the copy to `.env`. If `.env` already exists, edit that file instead.
-4. Open `.env` in a text editor such as Notepad. Make sure it is not saved as `.env.txt`.
+4. Open `.env` in Notepad or VS Code. Make sure it is not saved as `.env.txt`.
 
 For a standard XAMPP setup, these settings usually work:
 
@@ -105,7 +118,7 @@ The account settings, such as `ADMIN_EMAIL` and `ADMIN_PASSWORD`, choose the ini
 
 ### 5. Install and open the app
 
-Open **PowerShell** or **Terminal**. Enter each command below, pressing Enter after each one. Change the folder path if you saved the project somewhere else.
+Open **PowerShell**, **Terminal**, or **Terminal > New Terminal** in VS Code. Enter each command below, pressing Enter after each one. Change the folder path if you saved the project somewhere else.
 
 ```powershell
 cd C:\xampp\htdocs\kargalink
