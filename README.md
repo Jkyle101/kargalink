@@ -18,12 +18,48 @@ These steps are for a **new installation on your own computer**. If you already 
 
 ### 1. Get the tools ready
 
-You need:
+For this setup, install **Node.js and XAMPP**. The tools below link to their official download pages, where you can choose the Windows installer.
 
-- **Node.js**, which runs the app, and **npm**, which comes with Node.js. Use Node.js 20.19+ or 22.12+.
-- **XAMPP**, which provides MySQL (the database) and phpMyAdmin (a page for managing it).
-- The project files, for example in `C:\xampp\htdocs\kargalink`.
-- A browser such as Edge, Chrome, or Firefox.
+| Tool | Download | What you use it for |
+| --- | --- | --- |
+| Node.js and npm | [Download Node.js](https://nodejs.org/en/download) | Run the app and install its packages. npm is included. |
+| XAMPP | [Download XAMPP for Windows](https://www.apachefriends.org/download.html) | Run the database and open phpMyAdmin to import or back up saved data. |
+| PowerShell, File Explorer, and Notepad | Already included with Windows | Enter commands, manage project files, and edit settings. |
+| Browser | Use your installed browser, such as Edge | Open the app and phpMyAdmin. |
+
+**Install Node.js**
+
+1. Open the [Node.js download page](https://nodejs.org/en/download) and choose a version marked **LTS** (the long-term support release).
+2. Select **Windows** and download the **Windows Installer (.msi)** for your computer. Most Intel/AMD computers use **x64**; Windows on ARM uses **ARM64**. Check **Settings > System > About > System type** if unsure.
+3. Open the downloaded installer. Accept the license and keep the default installation options, including **npm** and **Add to PATH** if shown. Click **Install**, then **Finish**.
+4. Close any open terminals. Open the Start menu, search for **PowerShell**, and open it.
+5. Enter these commands one at a time:
+
+```powershell
+node --version
+npm.cmd --version
+```
+
+Both should print a version number. This project needs Node.js 20.19+ or 22.12+; choose a currently supported LTS release for a new installation. You will use npm later to install packages and start the app.
+
+**Install XAMPP**
+
+1. Open the [XAMPP download page](https://www.apachefriends.org/download.html). Under **XAMPP for Windows**, choose a **Download (64 bit)** installer.
+2. Open the downloaded installer and approve the Windows permission prompt if asked.
+3. Keep **Apache**, **MySQL**, and **phpMyAdmin** selected. Keeping all the default components is also fine.
+4. Use `C:\xampp` as the installation folder so the paths in this guide match your computer. Click **Next** through the remaining setup screens and wait for installation to finish.
+5. Click **Finish** and open **XAMPP Control Panel**. You can find it again through the Start menu or `C:\xampp\xampp-control.exe`.
+
+phpMyAdmin is included in XAMPP; you do not need to download it separately. XAMPP supplies MariaDB under the **MySQL** button. Use that button throughout this guide. See the [official Windows FAQ](https://www.apachefriends.org/faq_windows.html) for installation help.
+
+**Prepare the project files and built-in tools**
+
+1. If you received the project as a ZIP file, right-click it and choose **Extract All**. Work from the extracted folder, not inside the ZIP.
+2. Place the folder at `C:\xampp\htdocs\kargalink`, or use your own location. It should contain `package.json`, `.env.example`, and the `server` and `client` folders directly inside it.
+3. To edit a settings file, right-click it and choose **Open with > Notepad**. Save with **Ctrl+S**.
+4. To enter commands, open **PowerShell** from the Start menu. Type or paste each command and press **Enter**. Use the `cd` command in step 5 below to select the project folder first. If your path contains spaces, put it in double quotes.
+
+You can use your existing browser to open the addresses in this guide. No separate code editor is required.
 
 An internet connection is needed to install the app's packages and use maps or place searches. Real text messages need a separate, optional setup.
 
@@ -216,9 +252,23 @@ Open <http://localhost:3001>. Repeat the build after changing the frontend. Keep
 
 ### Use Docker instead of XAMPP
 
-With Docker Desktop and Docker Compose installed and running, open a terminal in the project folder and run:
+Docker is an alternative setup. Choose either the Node.js/XAMPP steps above or this option.
+
+1. Open the [official Docker Desktop for Windows download and installation page](https://docs.docker.com/desktop/setup/install/windows-install/). Check its system requirements and choose the installer for your computer.
+2. Run the downloaded installer. Choose **Use WSL 2 instead of Hyper-V** if offered. WSL 2 is the Windows feature Docker uses to run Linux containers.
+3. Finish installation and restart Windows if asked. If Docker reports that WSL needs installation or an update, follow the instructions on that official page, then reopen Docker Desktop.
+4. Open **Docker Desktop** from the Start menu, complete its setup prompts, and wait until the engine is running. Keep Docker Desktop running while using the app.
+5. Open a new PowerShell window and check:
 
 ```powershell
+docker --version
+docker compose version
+```
+
+Both should print version information. Docker Desktop includes Docker Compose. In PowerShell, switch to the project folder and start the app:
+
+```powershell
+cd C:\xampp\htdocs\kargalink
 docker compose up --build -d
 ```
 
