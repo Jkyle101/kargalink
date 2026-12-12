@@ -1,4 +1,5 @@
 ﻿import express from 'express';
+import {registerBilling} from './billing.js';
 import cors from 'cors';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
@@ -93,6 +94,8 @@ app.post('/api/admin/dispatchers', route(async (req,res)=>{
  const salt=crypto.randomBytes(16).toString('hex'); const hash=(await scrypt(password,salt,64)).toString('hex');
  try { const [result]=await pool.query("INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,'dispatcher')",[name,email,salt+':'+hash]); res.status(201).json({user:{id:result.insertId,name,email,role:'dispatcher'}}); } catch(e) { if(e.code==='ER_DUP_ENTRY') throw fail(409,'An account with this email already exists.'); throw e; }
 }));
+app.use('/api', (req,_res,next)=>{ if(req.user.role==='office_staff' && !req.path.startsWith('/billing') && !['/auth/me','/auth/logout'].includes(req.path)) return next(fail(403,'Office staff can access the billing workspace only.')); next(); });
+registerBilling(app,{pool,route,transaction});
 const adminOnly = (req,res,next) => req.user.role==='admin' ? next() : next(fail(403,'Only an admin can manage users.'));
 const userDetails = (body, requirePassword) => {
  const name=typeof body.name==='string'?body.name.trim():'';
@@ -103,24 +106,24 @@ const userDetails = (body, requirePassword) => {
 };
 const hashPassword = async password => { const salt=crypto.randomBytes(16).toString('hex'); return salt+':'+(await scrypt(password,salt,64)).toString('hex'); };
 app.get('/api/admin/users', adminOnly, route(async (_req,res)=>{
- const [users]=await pool.query("SELECT id,name,email,role,created_at FROM users WHERE role IN ('driver','dispatcher') ORDER BY name,id"); res.json({users});
+ const [users]=await pool.query("SELECT id,name,email,role,created_at FROM users WHERE role IN ('driver','dispatcher','office_staff') ORDER BY name,id"); res.json({users});
 }));
 app.post('/api/admin/users', adminOnly, route(async (req,res)=>{
  const {name,email,password}=userDetails(req.body,true); const role=req.body.role;
- if(!['driver','dispatcher'].includes(role)) throw fail(400,'Select driver or dispatcher.');
+ if(!['driver','dispatcher','office_staff'].includes(role)) throw fail(400,'Select driver, dispatcher, or office staff.');
  const hash=await hashPassword(password);
  try { const id=await transaction(async c=>{ const [result]=await c.query('INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,?)',[name,email,hash,role]); if(role==='driver') await c.query('INSERT INTO drivers (name,phone,user_id) VALUES (?, ?, ?)',[name,'',result.insertId]); return result.insertId; }); res.status(201).json({user:{id,name,email,role}}); }
  catch(e) { if(e.code==='ER_DUP_ENTRY') throw fail(409,'An account with this email already exists.'); throw e; }
 }));
 app.put('/api/admin/users/:id', adminOnly, route(async (req,res)=>{
  const {name,email,password}=userDetails(req.body,false); const hash=password?await hashPassword(password):null;
- try { await transaction(async c=>{ const [[user]]=await c.query("SELECT id FROM users WHERE id=? AND role IN ('driver','dispatcher') FOR UPDATE",[req.params.id]); if(!user) throw fail(404,'User not found.');
+ try { await transaction(async c=>{ const [[user]]=await c.query("SELECT id FROM users WHERE id=? AND role IN ('driver','dispatcher','office_staff') FOR UPDATE",[req.params.id]); if(!user) throw fail(404,'User not found.');
  await c.query('UPDATE users SET name=?,email=? WHERE id=?',[name,email,user.id]); await c.query('UPDATE drivers SET name=? WHERE user_id=?',[name,user.id]);
  if(hash) { await c.query('UPDATE users SET password_hash=? WHERE id=?',[hash,user.id]); await c.query('DELETE FROM user_sessions WHERE user_id=?',[user.id]); }
  }); res.json({ok:true}); } catch(e) { if(e.code==='ER_DUP_ENTRY') throw fail(409,'An account with this email already exists.'); throw e; }
 }));
 app.delete('/api/admin/users/:id', adminOnly, route(async (req,res)=>{
- await transaction(async c=>{ const [[user]]=await c.query("SELECT id FROM users WHERE id=? AND role IN ('driver','dispatcher') FOR UPDATE",[req.params.id]); if(!user) throw fail(404,'User not found.');
+ await transaction(async c=>{ const [[user]]=await c.query("SELECT id FROM users WHERE id=? AND role IN ('driver','dispatcher','office_staff') FOR UPDATE",[req.params.id]); if(!user) throw fail(404,'User not found.');
  const [[driver]]=await c.query('SELECT id FROM drivers WHERE user_id=? FOR UPDATE',[user.id]);
  if(driver) { const [[active]]=await c.query("SELECT COUNT(*) count FROM trips WHERE driver_id=? AND status IN ('Assigned','In transit','Delayed')",[driver.id]); if(active.count) throw fail(409,'This driver has an active trip. Complete it before deleting the account.');
  const [[history]]=await c.query('SELECT (SELECT COUNT(*) FROM trips WHERE driver_id=?) + (SELECT COUNT(*) FROM messages WHERE driver_id=?) count',[driver.id,driver.id]);
@@ -199,11 +202,11 @@ const tripDetails = body => {
 };
 app.put('/api/trips/:id', staffOnly, route(async (req,res) => {
  const values=tripDetails(req.body);
- await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=? WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); const [[invoice]]=await c.query('SELECT id FROM invoices WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with invoices cannot be edited.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=? WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
  res.json({ok:true});
 }));
 app.delete('/api/trips/:id', staffOnly, route(async (req,res) => {
- await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); const [[invoice]]=await c.query('SELECT id FROM invoices WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with invoices cannot be deleted.'); await c.query('UPDATE messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('UPDATE sms_messages SET trip_id=NULL WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trip_history WHERE trip_id=?',[trip.id]); await c.query('DELETE FROM trips WHERE id=?',[trip.id]);});
  res.json({ok:true});
 }));
 app.post('/api/trips', staffOnly, route(async (req,res) => {

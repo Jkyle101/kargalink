@@ -19,6 +19,18 @@ For a production-style local run, execute `npm run build` and `npm start`, then 
 
 The default admin is created only if its email is not already in use. Existing accounts and passwords are never overwritten, so changing the environment variables later does not update an existing account. If the configured email belongs to a non-admin, the server logs a warning and leaves it unchanged. Use a unique strong `ADMIN_PASSWORD` before first startup, especially outside local development.
 
+## Office staff and billing
+
+For an existing database, import `server/billing-migration.sql` into the configured database before restarting the API. This adds the `office_staff` role and invoice table without changing existing trips or accounts. Fresh installations include these in `server/schema.sql`.
+
+Admins can create office staff accounts under **Manage users → Add user → Office staff**. Office staff sign in to a dedicated billing workspace. Admins can use **Billing** in the sidebar. Drivers and dispatchers cannot access invoices; office staff cannot manage trips or users.
+
+Confirming delivery closes the operational trip and automatically puts it in **Ready for billing**. There is no additional close action. In Billing, select **Prepare invoice**, fill in the customer, dates, charges, payment information, remarks, and signatories, then save. The printable invoice follows the supplied Ehncor template, with a unique invoice number, PHP amounts, editable VAT rate (default 12%), and calculated totals and balance. Confirm company details before printing; example phone and email details are not prefilled. POD is a text reference, not a file attachment. Signatory names are printed fields, not an approval workflow.
+
+Saved invoices can be reopened and updated by office staff or admins. A trip has one invoice; its driver, vehicle, and route are captured when the invoice is created. Trips with invoices cannot be edited or deleted. Concurrent edits are detected; reopen an invoice after a conflict. **Print / Save PDF** becomes available after saving and uses the browser print dialog. Charges and payment records persist in MySQL; this feature does not send invoices or collect payments.
+
+Run `node --test server/billing.test.js` to check totals, validation, access control, delivery handoff, saved snapshots, and conflicting saves. The integration test creates and removes a separate `kargalink_billing_test_<pid>` database using the configured MySQL credentials and uses local port 3098.
+
 ## CORS configuration
 
 The API allows credentialed requests from `http://localhost:5173` by default. Set `CORS_ORIGINS` to a comma-separated list of exact frontend origins (including scheme and port) for other deployments, and restart the server. Requests without an Origin header are unaffected.
