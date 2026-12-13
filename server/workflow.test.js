@@ -142,6 +142,31 @@ test('real signed SMS, durable replies, delivery verification, reports and migra
   const [[onlineHistory]]=await db.query('SELECT event,source FROM trip_history WHERE trip_id=? ORDER BY id DESC LIMIT 1',[selected]);
   assert.deepEqual(onlineHistory,{event:'Cargo picked up',source:'Online update'});
   assert.equal(sends.length,outgoing.length);
+
+  const extraMessages=Array.from({length:18},(_,i)=>[selected,1,'Outgoing','History message '+i,'In-app','history-test:'+i,'']);
+  await db.query('INSERT INTO sms_messages (trip_id,driver_id,direction,body,status,external_id,phone) VALUES ?',[extraMessages]);
+  const conversationsPath='/sms/history/conversations';
+  const grouped=await request(conversationsPath,'GET',undefined,admin);
+  assert.equal(grouped.status,200);
+  assert.equal(grouped.data.hasNext,false);
+  assert.deepEqual(grouped.data.conversations.map(group=>group.trip_id),[selected,null,id]);
+  assert.equal(Number(grouped.data.conversations[0].message_count),21);
+  assert.equal(grouped.data.conversations[0].trip_code,'TRIP800002');
+  assert.equal((await request(conversationsPath,'GET',undefined,driverCookie)).status,403);
+
+  const conversationPath='/sms/history?tripId='+selected;
+  const latest=(await request(conversationPath,'GET',undefined,admin)).data;
+  assert.equal(latest.hasNext,true);
+  assert.equal(latest.messages.length,20);
+  assert.equal(latest.messages[0].body,'History message 17');
+  assert.ok(latest.messages.every(message=>message.trip_id===selected));
+  const oldest=(await request(conversationPath+'&page=2','GET',undefined,admin)).data;
+  assert.equal(oldest.hasNext,false);
+  assert.deepEqual(oldest.messages.map(message=>message.body),['Waiting at the loading area']);
+  const unmatched=(await request('/sms/history?tripId=unmatched','GET',undefined,admin)).data.messages;
+  assert.ok(unmatched.some(message=>message.body==='Unregistered driver message'));
+  assert.ok(unmatched.every(message=>message.trip_id===null));
+  assert.equal((await request('/sms/history?tripId=invalid','GET',undefined,admin)).status,400);
  } finally {
   if(child&&child.exitCode===null){child.kill();await once(child,'exit')}
   await new Promise(resolve=>gateway.close(resolve));

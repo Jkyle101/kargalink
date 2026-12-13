@@ -5,11 +5,11 @@ export function validLocalMinute(value) {
 }
 
 export function tripLogValues(body) {
- const fields=[['bookingNumber','Booking number',60],['tripTicket','Trip ticket',60],['customerName','Customer name',200],['callerName','Caller name',200]];
- const values=fields.map(([key,label,limit])=>{
+ const fields=[['customerName','Customer name'],['callerName','Caller name']];
+ const values=fields.map(([key,label])=>{
   const value=body[key];
   if(value===undefined) return null;
-  if(typeof value!=='string'||value.trim().length>limit||(key!=='tripTicket'&&!value.trim())) {
+  if(typeof value!=='string'||value.trim().length>200||!value.trim()) {
    throw Object.assign(new Error('Enter a valid '+label.toLowerCase()+'.'),{status:400});
   }
   return value.trim();

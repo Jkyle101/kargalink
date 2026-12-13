@@ -59,14 +59,23 @@ test('admin truck creation and standing rider assignments survive trip creation 
   assert.equal(dashboard.trips.length,0);
   assert.equal(dashboard.drivers.find(d=>d.id===1).vehicle_plate,'FLEET 100');
   assert.equal(dashboard.trucks.find(t=>t.id===truckId).assigned_driver_id,1);
-  const tripFields={pickup:'A',destination:'B',cargo:'Boxes',deadline:'2099-12-12T12:00',bookingNumber:'00322',tripTicket:'',customerName:'Customer',callerName:'Caller',scheduledAt:'2099-12-12T08:00'};
+  const tripFields={pickup:'A',destination:'B',cargo:'Boxes',deadline:'2099-12-12T12:00',customerName:'Customer',callerName:'Caller',scheduledAt:'2099-12-12T08:00'};
   assert.equal((await request('/trips','POST',{...tripFields,scheduledAt:'2099-02-30T08:00'})).status,400);
-  const trip=await request('/trips','POST',tripFields);
-  assert.equal(trip.status,201);
+  const [trip,second]=await Promise.all([
+   request('/trips','POST',tripFields),
+   request('/trips','POST',{...tripFields,pickup:'C',destination:'D',bookingNumber:'00322',tripTicket:'TT-001'})
+  ]);
+  for(const createdTrip of [trip,second]) {
+   assert.equal(createdTrip.status,201);
+   const number=String(createdTrip.data.id).padStart(6,'0');
+   assert.equal(createdTrip.data.bookingNumber,'BK-'+number);
+   assert.equal(createdTrip.data.tripTicket,'TT-'+number);
+  }
+  assert.notEqual(trip.data.id,second.data.id);
   const tripPath='/trips/'+trip.data.id;
-  assert.equal((await request(tripPath,'PUT',{...tripFields,tripTicket:'TT-001'})).status,200);
+  assert.equal((await request(tripPath,'PUT',{...tripFields,cargo:'Pallets',bookingNumber:'00322',tripTicket:''})).status,200);
   const loggedTrip=(await request(tripPath,'GET',undefined,'office_staff')).data.trip;
-  assert.deepEqual([loggedTrip.booking_number,loggedTrip.trip_ticket,loggedTrip.customer_name,loggedTrip.caller_name,loggedTrip.scheduled_at],['00322','TT-001','Customer','Caller','2099-12-12 08:00:00']);
+  assert.deepEqual([loggedTrip.booking_number,loggedTrip.trip_ticket,loggedTrip.cargo,loggedTrip.customer_name,loggedTrip.caller_name,loggedTrip.scheduled_at],[trip.data.bookingNumber,trip.data.tripTicket,'Pallets','Customer','Caller','2099-12-12 08:00:00']);
   assert.equal((await request('/trips/'+trip.data.id+'/assign','POST',{driverId:1},'dispatcher')).status,200);
   const assigned=(await request(tripPath,'GET',undefined,'office_staff')).data.trip;
   assert.deepEqual([assigned.truck_plate,assigned.vehicle_type,assigned.vehicle_size],['FLEET 100','Closed van','14F']);
@@ -76,13 +85,17 @@ test('admin truck creation and standing rider assignments survive trip creation 
   assert.equal((await request('/dashboard')).data.trucks.find(t=>t.id===truckId).assigned_driver_id,1);
   // Profile vehicles cannot claim a truck reserved for a different rider.
   await db.query("UPDATE drivers SET vehicle_type='Truck',vehicle_model='Other',vehicle_plate='FLEET 100' WHERE id=2");
-  const second=await request('/trips','POST',{...tripFields,pickup:'C',destination:'D'});
   assert.equal((await request('/trips/'+second.data.id+'/assign','POST',{driverId:2})).status,409);
   assert.equal((await request(path,'PUT',{driverId:null})).status,200);
   const results=await Promise.all([truckId,1].map(id=>request('/admin/trucks/'+id+'/assignment','PUT',{driverId:2})));
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
   await db.query(migration);
   const [[count]]=await db.query('SELECT COUNT(*) count FROM truck_assignments WHERE driver_id=2');assert.equal(count.count,1);
+  const [legacy]=await db.query("INSERT INTO trips (code,pickup,destination,cargo,deadline,booking_number,trip_ticket) VALUES ('TRIP999','A','B','Boxes','2099-12-12','00322','TT-001')");
+  const legacyPath='/trips/'+legacy.insertId;
+  assert.equal((await request(legacyPath,'PUT',tripFields)).status,200);
+  const legacyTrip=(await request(legacyPath)).data.trip;
+  assert.deepEqual([legacyTrip.booking_number,legacyTrip.trip_ticket],['00322','TT-001']);
  } finally {
   if(child&&child.exitCode===null){child.kill();await once(child,'exit');}
   await db.query('DROP DATABASE IF EXISTS `'+database+'`');await db.end();

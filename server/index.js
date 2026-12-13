@@ -257,7 +257,7 @@ const tripDetails = body => {
 };
 app.put('/api/trips/:id', staffOnly, route(async (req,res) => {
  const values=tripDetails(req.body);
- await transaction(async c=>{const [[trip]]=await c.query('SELECT id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); if(trip.status==='Delivery reported') throw fail(409,'Verify this delivery before changing the trip.'); const [[invoice]]=await c.query('SELECT trip_id id FROM billing_records WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with billing records cannot be edited.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=?,booking_number=COALESCE(?,booking_number),trip_ticket=COALESCE(?,trip_ticket),customer_name=COALESCE(?,customer_name),caller_name=COALESCE(?,caller_name),scheduled_at=COALESCE(?,scheduled_at) WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
+ await transaction(async c=>{const [[trip]]=await c.query('SELECT id,status FROM trips WHERE id=? FOR UPDATE',[req.params.id]); if(!trip) throw fail(404,'Trip not found.'); if(trip.status==='Delivery reported') throw fail(409,'Verify this delivery before changing the trip.'); const [[invoice]]=await c.query('SELECT trip_id id FROM billing_records WHERE trip_id=?',[trip.id]); if(invoice) throw fail(409,'Trips with billing records cannot be edited.'); await c.query('UPDATE trips SET pickup=?,destination=?,cargo=?,deadline=?,pickup_lat=?,pickup_lng=?,destination_lat=?,destination_lng=?,customer_name=COALESCE(?,customer_name),caller_name=COALESCE(?,caller_name),scheduled_at=COALESCE(?,scheduled_at) WHERE id=?',[...values,trip.id]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[trip.id,'Trip details updated','Dispatch']);});
  res.json({ok:true});
 }));
 app.delete('/api/trips/:id', staffOnly, route(async (req,res) => {
@@ -266,7 +266,17 @@ app.delete('/api/trips/:id', staffOnly, route(async (req,res) => {
 }));
 app.post('/api/trips', staffOnly, route(async (req,res) => {
  const values=tripDetails(req.body);
- const id = await transaction(async c => { const [r] = await c.query('INSERT INTO trips (pickup,destination,cargo,deadline,pickup_lat,pickup_lng,destination_lat,destination_lng,booking_number,trip_ticket,customer_name,caller_name,scheduled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',values); const code = `TRIP${100+r.insertId}`; await c.query('UPDATE trips SET code=? WHERE id=?',[code,r.insertId]); await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[r.insertId,'Trip created and added to queue','Dispatch']); return r.insertId; }); res.status(201).json({id});
+ const trip=await transaction(async c=>{
+  const [result]=await c.query('INSERT INTO trips (pickup,destination,cargo,deadline,pickup_lat,pickup_lng,destination_lat,destination_lng,customer_name,caller_name,scheduled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',values);
+  const id=result.insertId;
+  const code=`TRIP${100+id}`;
+  const number=String(id).padStart(6,'0');
+  const bookingNumber=`BK-${number}`,tripTicket=`TT-${number}`;
+  await c.query('UPDATE trips SET code=?,booking_number=?,trip_ticket=? WHERE id=?',[code,bookingNumber,tripTicket,id]);
+  await c.query('INSERT INTO trip_history (trip_id,event,source) VALUES (?,?,?)',[id,'Trip created and added to queue','Dispatch']);
+  return {id,bookingNumber,tripTicket};
+ });
+ res.status(201).json(trip);
 }));
 app.post('/api/trips/:id/assign', staffOnly, route(async (req,res) => {
  const {driverId}=req.body; if(!Number.isInteger(Number(driverId)) || Number(driverId)<=0) throw fail(400,'Select a driver.');

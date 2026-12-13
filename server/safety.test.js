@@ -58,7 +58,13 @@ test('availability, alerts, reporting, evidence authorization and retained histo
   cookies.admin=(await request('/auth/login','POST',{email:'safety@example.test',password:'SafetyTest123!'})).cookie;
   assert.equal((await request('/operations','GET',undefined,'')).status,401);
   assert.equal((await request('/operations','GET',undefined,cookies.office)).status,403);
+  assert.equal((await request('/driver/location','PUT',{lat:10.3,lng:123.9})).status,403);
+  assert.equal((await request('/driver/location','PUT',{lat:10.3,lng:123.9},cookies.other)).status,200);
+  assert.equal((await request('/driver/location','PUT',{lat:10.4,lng:123.91},cookies.other)).status,200);
   let data=(await request('/operations')).data;
+  const lastLocation=data.drivers.find(d=>d.id===2);
+  assert.deepEqual([lastLocation.latitude,lastLocation.longitude],[10.4,123.91]);
+  assert.ok(lastLocation.location_updated_at);
   assert.equal(data.trips.find(t=>t.id===overdue).delivery_risk,'Overdue');
   assert.equal(data.trips.find(t=>t.id===overdue).assignment_unanswered,1);
   assert.equal(data.trips.find(t=>t.id===atRisk).delivery_risk,'At risk');
@@ -74,6 +80,7 @@ test('availability, alerts, reporting, evidence authorization and retained histo
   assert.equal((await request('/drivers/1/availability','PUT',{unavailable:true},cookies.driver)).status,200);
   data=(await request('/operations','GET',undefined,cookies.driver)).data;
   assert.equal(data.drivers.length,1);assert.equal(data.drivers[0].availability,'On trip');assert.equal(data.drivers[0].unavailable,1);
+  assert.equal(data.drivers[0].location_updated_at,null);
   assert.equal(data.trips.length,1);
   const body={kind:'Cargo damage',severity:'High',location:'Depot',description:'Two crushed cartons',cargoAffected:'2 cartons',evidence:[png]};
   assert.equal((await request('/trips/'+overdue+'/reports','POST',body,cookies.other)).status,404);

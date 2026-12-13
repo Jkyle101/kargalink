@@ -36,10 +36,36 @@
 .operations-empty strong{font-size:13px;font-weight:600;color:#574468}.operations-empty p{font-size:12px;line-height:1.7;color:#a094ad;margin-top:7px;max-width:380px}
 .operations-table-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 24px;border-top:1px solid #eeebf3;color:#9a8fa7;font-size:10px}
 .operations-pagination nav{display:flex;align-items:center;gap:14px}.operations-pagination nav>span{font-size:11px;color:#80718f;white-space:nowrap}.operations-pagination nav button{font-size:11px;padding:8px 11px;justify-content:center;color:#71617f}.operations-pagination nav button:disabled{opacity:.45}
-.operations-direction{display:inline-flex;align-items:center;gap:4px;border-radius:5px;padding:3px 7px;font-size:10px;font-weight:600}.operations-direction.incoming{background:#eff5fc;color:#6485ab}.operations-direction.outgoing{background:#f1edf9;color:#866ca8}
 .operations-message-status{display:inline-block;background:#f4f6ed;color:#7b8864;padding:3px 8px;border-radius:5px;font-size:10px;white-space:normal;line-height:1.6}.operations-message-status.needs-attention{background:#fff1eb;color:#ba7b62}
-.operations-sms-table{table-layout:fixed;min-width:920px}.operations-sms-table th:nth-child(1){width:16%}.operations-sms-table th:nth-child(2){width:16%}.operations-sms-table th:nth-child(3){width:15%}.operations-sms-table th:nth-child(4){width:13%}.operations-sms-table th:nth-child(5){width:26%}.operations-sms-table th:nth-child(6){width:14%}
-.operations-sms-table td{white-space:normal;overflow-wrap:anywhere}.operations-sms-table td.sms-history-body{white-space:pre-wrap;max-width:none}.operations-timestamp{font-size:11px}
+.sms-history-list{margin:0;padding:0;list-style:none}
+.sms-history-list li+li{border-top:1px solid var(--operations-line)}
+.sms-history-trip{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:14px;width:100%;padding:16px 24px;border:0;background:#fff;color:var(--operations-ink);text-align:left}
+.sms-history-trip:hover{background:#f8f6fc}
+.sms-history-trip:focus-visible{outline-offset:-3px}
+.sms-history-trip-details,.sms-history-trip-meta{display:grid;gap:4px;font-size:12px;color:#6e617e;overflow-wrap:anywhere}
+.sms-history-trip-details strong{font-size:14px}
+.sms-history-trip-meta{text-align:right}
+.sms-history-chevron{color:#85719f}
+.sms-history-pagination{justify-content:flex-end}
+.sms-conversation-card{width:min(720px,calc(100% - 32px));max-height:min(680px,calc(100dvh - 32px));padding:0;overflow:hidden;color:#25164b;box-shadow:0 22px 72px #17102f40}
+.sms-conversation-card[open]{display:flex;flex-direction:column}
+.sms-conversation-card::backdrop{background:#21153580}
+.sms-conversation-card .trip-chat-header{flex:none}
+.sms-conversation-card .chat-avatar,.sms-conversation-card .secondary{flex-shrink:0}
+.sms-conversation-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.sms-conversation-card .chat-messages{height:460px;min-height:0;overscroll-behavior:contain}
+.sms-conversation-card .chat-messages:focus-visible{outline:2px solid #7b65ae;outline-offset:-2px}
+.sms-conversation-card .chat-message{flex-shrink:0}
+.sms-conversation-card .chat-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;color:#6e617e;overflow-wrap:anywhere}
+.sms-conversation-card .chat-sender{color:#6e617e}
+.sms-conversation-card .chat-mine .chat-meta{justify-content:flex-end}
+.sms-conversation-card .sms-history-pagination{flex:none}
+@media(max-width:560px){
+ .sms-history-trip{grid-template-columns:auto minmax(0,1fr) auto;gap:7px 10px;padding:13px 14px}
+ .sms-history-trip>.chat-avatar{grid-row:span 2;align-self:start}
+ .sms-history-trip-meta{grid-column:2;display:flex;flex-wrap:wrap;gap:4px 8px;text-align:left}
+ .sms-history-chevron{grid-column:3;grid-row:1 / span 2}
+}
 .operations-trip-table td:nth-child(2){white-space:normal;overflow-wrap:anywhere;min-width:160px;max-width:340px}
 .operations-trip-table .secondary{white-space:nowrap}
 @media(max-width:1450px){.operations-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.operations-metric-heading{min-height:30px}.operations-metric-value{margin-top:8px}}

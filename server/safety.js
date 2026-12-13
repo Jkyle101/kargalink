@@ -21,7 +21,7 @@ export async function monitoring(pool,driverId=null) {
  (SELECT MAX(h.created_at) FROM trip_history h WHERE h.trip_id=t.id AND h.event LIKE 'Assigned to %') assigned_at,
  (t.status='Assigned' AND COALESCE((SELECT MAX(h.created_at) FROM trip_history h WHERE h.trip_id=t.id AND h.event LIKE 'Assigned to %'),t.created_at)<=DATE_SUB(NOW(),INTERVAL 15 MINUTE)) assignment_unanswered
  FROM trips t WHERE t.status IN ('Queued','Assigned','Accepted','In transit','Delayed','Arrived') AND (? IS NULL OR t.driver_id=?) ORDER BY t.deadline`,[driverId,driverId]);
- const [drivers]=await pool.query(`SELECT d.id,d.name,COALESCE(a.unavailable,0) unavailable,
+ const [drivers]=await pool.query(`SELECT d.id,d.name,d.latitude,d.longitude,d.location_updated_at,COALESCE(a.unavailable,0) unavailable,
  CASE WHEN EXISTS(SELECT 1 FROM trips t WHERE t.driver_id=d.id AND t.status IN ('Assigned','Accepted','In transit','Delayed','Arrived')) THEN 'On trip' WHEN a.unavailable=1 THEN 'Unavailable' ELSE 'Available' END availability,
  (SELECT MAX(s.created_at) FROM sms_messages s WHERE s.driver_id=d.id AND s.direction='Incoming' AND s.external_id LIKE 'in:%') last_sms_at,
  (SELECT MAX(s.created_at) FROM sms_messages s WHERE s.driver_id=d.id AND s.direction='Incoming' AND s.status='In-app') last_app_at,

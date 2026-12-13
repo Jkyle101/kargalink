@@ -164,9 +164,9 @@ Drivers need complete profiles before they can receive assignments.
 ### 2. Create and assign a trip
 
 1. Open **My trips** and click **Create trip**.
-2. Enter the booking number, customer, caller, scheduled trip date and time, pickup location, destination, cargo details, and delivery deadline. Enter the trip ticket when it is issued. Multiple trips can share a booking number.
+2. Enter the customer, caller, scheduled trip date and time, pickup location, destination, cargo details, and delivery deadline.
 3. If helpful, use **Choose on map** to place pickup and destination pins. Pins are optional.
-4. Save the trip. It appears as **Queued**, meaning it is waiting for a driver.
+4. Save the trip. KargaLink assigns a booking number and a trip ticket, such as `BK-000123` and `TT-000123`. The trip appears as **Queued**, meaning it is waiting for a driver.
 5. Click the queued trip, select an available driver, and click **Assign trip**.
 
 The app uses the truck saved for that driver in **Manage trucks**, or the vehicle details in the driver's profile when no truck is assigned. Unavailable drivers and drivers already on active trips cannot receive another assignment.
@@ -209,7 +209,7 @@ The app calculates totals and the balance in Philippine pesos. The editable VAT 
 | Edit a driver's details | As driver, open **My profile** to update the name, contact numbers, vehicle information, and selfie. |
 | Exchange messages | Open an assigned trip's conversation and send an in-app message to dispatch or the driver. These messages do not send text messages to a phone. |
 | Send real text messages | Follow [SMS_SETUP.md](SMS_SETUP.md) first. Dispatch can then choose **Send real SMS** in a trip conversation. An Android gateway phone and working SIM are required; carrier charges may apply. |
-| Share a location | As driver, choose **Update my location** and allow browser location access. This shares a one-time location, rather than continuous tracking. It needs HTTPS or localhost. |
+| Track driver locations | Sign in as a driver, allow browser location access, and keep the driver workspace visible. KargaLink sends the position about every 15 seconds over HTTPS or localhost. Dispatch can open the trip map or look up the last location under **Operations monitoring → Driver availability**. |
 | Mark a driver unavailable | Use the availability setting on the driver dashboard or in dispatch monitoring. Unavailable drivers cannot be assigned. This setting stays in place after a trip ends. |
 | Check delays and problems | Open **Operations monitoring** for overdue trips, trips at risk, unaccepted assignments, and incident reports. Warnings use deadlines and reported delays rather than predicted travel times. |
 | Report incidents or cargo damage | Open the trip conversation and choose **Report incident or damage**. Enter the type, severity, location, and description. Cargo damage also needs affected cargo details. Attach up to two JPEG, PNG, or WebP images, each up to **250 KB**. Dispatch or admin can resolve reports with a note. |

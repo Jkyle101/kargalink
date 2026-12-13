@@ -58,6 +58,11 @@ export async function queueReply(c,tripId,driverId,phone,body) {
  await c.query('INSERT INTO sms_messages (trip_id,driver_id,direction,body,status,external_id,phone) VALUES (?,?,?,?,?,?,?)',[tripId,driverId,'Outgoing',body,'Pending','out:'+crypto.randomUUID(),phone]);
 }
 
+function historyPage(value) {
+ const page=Math.floor(Number(value));
+ return Number.isSafeInteger(page)&&page>0&&page<=Math.floor(Number.MAX_SAFE_INTEGER/100)?page:1;
+}
+
 export function registerWorkflow(app,{pool,route,transaction,staffOnly,recordsOnly}) {
  app.post('/api/trips/:id/verify-delivery',staffOnly,route(async(req,res)=>{
   await transaction(async c=>{
@@ -73,10 +78,33 @@ export function registerWorkflow(app,{pool,route,transaction,staffOnly,recordsOn
   });
   res.json({ok:true});
  }));
+ app.get('/api/sms/history/conversations',recordsOnly,route(async(req,res)=>{
+  const page=historyPage(req.query.page),pageSize=20;
+  const [conversations]=await pool.query(`SELECT recent.trip_id,recent.message_count,t.code trip_code,t.pickup,t.destination,
+   d.name driver_name,s.created_at last_message_at
+   FROM (SELECT trip_id,COUNT(*) message_count,MAX(id) last_message_id FROM sms_messages
+    GROUP BY trip_id ORDER BY last_message_id DESC LIMIT ? OFFSET ?) recent
+   JOIN sms_messages s ON s.id=recent.last_message_id
+   LEFT JOIN trips t ON t.id=recent.trip_id LEFT JOIN drivers d ON d.id=s.driver_id
+   ORDER BY recent.last_message_id DESC`,[pageSize+1,(page-1)*pageSize]);
+  res.json({conversations:conversations.slice(0,pageSize),page,hasNext:conversations.length>pageSize});
+ }));
  app.get('/api/sms/history',recordsOnly,route(async(req,res)=>{
-  const page=Math.max(1,Math.floor(Number(req.query.page)||1));
-  const [messages]=await pool.query(`SELECT s.*,t.code trip_code,d.name driver_name FROM sms_messages s LEFT JOIN trips t ON t.id=s.trip_id LEFT JOIN drivers d ON d.id=s.driver_id ORDER BY s.id DESC LIMIT 100 OFFSET ?`,[(page-1)*100]);
-  res.json({messages,page});
+  const page=historyPage(req.query.page);
+  const {tripId}=req.query;
+  let filter='',params=[];
+  if(tripId==='unmatched') {
+   filter='WHERE s.trip_id IS NULL';
+  } else if(tripId!==undefined) {
+   if(typeof tripId!=='string'||!/^\d{1,10}$/.test(tripId)||Number(tripId)<1||Number(tripId)>2147483647) throw fail(400,'Invalid trip ID.');
+   filter='WHERE s.trip_id=?';
+   params=[Number(tripId)];
+  }
+  const pageSize=filter?20:100;
+  const [messages]=await pool.query(`SELECT s.*,t.code trip_code,d.name driver_name FROM sms_messages s
+   LEFT JOIN trips t ON t.id=s.trip_id LEFT JOIN drivers d ON d.id=s.driver_id
+   ${filter} ORDER BY s.id DESC LIMIT ? OFFSET ?`,[...params,pageSize+1,(page-1)*pageSize]);
+  res.json({messages:messages.slice(0,pageSize),page,hasNext:messages.length>pageSize});
  }));
  app.get('/api/reports',recordsOnly,route(async(req,res)=>{
   const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;

@@ -1,5 +1,5 @@
-import React,{useEffect,useState} from 'react';
-import {ArrowDownLeft,ArrowLeft,ArrowRight,ArrowUpRight,BarChart3,CalendarDays,CheckCheck,ChevronLeft,ChevronRight,Clock3,Download,Info,ListFilter,MessageSquareText,RefreshCw,Route,Search,TriangleAlert} from 'lucide-react';
+import React,{useEffect,useRef,useState} from 'react';
+import {ArrowLeft,ArrowRight,BarChart3,CalendarDays,CheckCheck,ChevronLeft,ChevronRight,Clock3,Download,Info,ListFilter,MessageSquareText,RefreshCw,Route,Search,TriangleAlert} from 'lucide-react';
 import './operations.css';
 import {TripCharts,DriverPerformance} from './statistics.jsx';
 
@@ -128,13 +128,106 @@ export function ReportsPage({api}) {
  </div>;
 }
 
+function useSmsHistory(api,path) {
+ const [revision,setRevision]=useState(0),[result,setResult]=useState(null);
+ useEffect(()=>{
+  const request=new AbortController();
+  api(path,{signal:request.signal}).then(data=>{
+   if(!request.signal.aborted) setResult({path,revision,data});
+  }).catch(error=>{
+   if(!request.signal.aborted) setResult({path,revision,error:error.message});
+  });
+  return ()=>request.abort();
+ },[api,path,revision]);
+ const current=result?.path===path&&result.revision===revision?result:null;
+ return {data:current?.data,error:current?.error,busy:!current,refresh:()=>setRevision(value=>value+1)};
+}
+
+function HistoryPagination({label,page,hasNext,busy,onPageChange,previous='Previous',next='Next'}) {
+ return <div className="operations-table-footer operations-pagination sms-history-pagination">
+  <nav aria-label={label}>
+   <button className="secondary" disabled={page===1||busy} onClick={()=>onPageChange(page-1)}><ChevronLeft size={14}/> {previous}</button>
+   <span aria-current="page">Page {page}</span>
+   <button className="secondary" disabled={!hasNext||busy} onClick={()=>onPageChange(page+1)}>{next} <ChevronRight size={14}/></button>
+  </nav>
+ </div>;
+}
+
+function conversationTitle(trip) {
+ return trip.trip_id===null?'Unmatched messages':trip.trip_code||'Trip #'+trip.trip_id;
+}
+
+function SmsConversationCard({api,trip,onClose}) {
+ const dialog=useRef(null);
+ const [page,setPage]=useState(1);
+ const {data,error,busy,refresh}=useSmsHistory(api,'/sms/history?tripId='+(trip.trip_id??'unmatched')+'&page='+page);
+ const messages=data?.messages??[];
+ useEffect(()=>{dialog.current.showModal()},[]);
+
+ return <dialog ref={dialog} className="board sms-conversation-card" aria-labelledby="sms-conversation-title" onClose={onClose}>
+  <header className="trip-chat-header">
+   <span className="chat-avatar"><MessageSquareText size={19}/></span>
+   <div className="sms-conversation-title">
+    <h2 id="sms-conversation-title">{conversationTitle(trip)}</h2>
+    {trip.pickup&&<p>{trip.pickup} → {trip.destination}</p>}
+   </div>
+   <button className="secondary" onClick={()=>dialog.current.close()}>Close</button>
+  </header>
+  <div className="chat-messages sms-conversation-messages" role="region" aria-label="Conversation messages" aria-busy={busy} tabIndex={0}>
+   {messages.length>0?[...messages].reverse().map(message=>{
+    const outgoing=message.direction==='Outgoing';
+    return <article className={'chat-message'+(outgoing?' chat-mine':'')} key={message.id}>
+     <div className="chat-sender">{outgoing?'Outgoing':message.driver_name?'Incoming · '+message.driver_name:'Incoming'}</div>
+     <p className="chat-bubble">{message.body}</p>
+     <div className="chat-meta">
+      <time dateTime={message.created_at.replace(' ','T')}>{display(message.created_at)}</time>
+      <span>{message.phone?'SMS · '+message.phone:'In-app'}</span>
+      {message.status!=='In-app'&&<span className={'operations-message-status'+(/fail|reject|unknown/i.test(message.status)?' needs-attention':'')}>{message.status}</span>}
+     </div>
+    </article>;
+   }):<div className="chat-empty">
+    <MessageSquareText size={24}/>
+    {error?<><p role="alert">{error}</p><button className="secondary" onClick={refresh}>Retry</button></>:<strong role="status">{busy?'Loading messages…':'No messages on this page'}</strong>}
+   </div>}
+  </div>
+  <HistoryPagination label="Conversation pagination" page={page} hasNext={data?.hasNext} busy={busy} onPageChange={setPage} previous="Newer" next="Older"/>
+ </dialog>;
+}
+
 export function SmsHistoryPage({api}) {
- const [page,setPage]=useState(1),[messages,setMessages]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(true);
- const load=async()=>{setBusy(true);try{setMessages((await api('/sms/history?page='+page)).messages);setError('')}catch(e){setError(e.message)}finally{setBusy(false)}};
- useEffect(()=>{load()},[page]);
+ const [page,setPage]=useState(1),[selected,setSelected]=useState(null);
+ const {data,error,busy,refresh}=useSmsHistory(api,'/sms/history/conversations?page='+page);
+ const conversations=data?.conversations??[];
+
  return <div className="operations-page sms-history-page">
-  <div className="page-heading operations-heading"><div><div className="eyebrow"><span/> COMMUNICATIONS</div><h1>SMS transaction history</h1><p>Review incoming messages, outgoing SMS, and in-app conversations.</p></div><button className="secondary" disabled={busy} onClick={load}><RefreshCw size={15}/>{busy?'Refreshing…':'Refresh'}</button></div>
+  <div className="page-heading operations-heading">
+   <div><h1>SMS history</h1><p>Conversations by trip, ordered by latest message.</p></div>
+   <button className="secondary" disabled={busy} onClick={refresh}><RefreshCw size={15}/> Refresh</button>
+  </div>
   {error&&<div className="alert error" role="alert">{error}</div>}
-  <section className="board operations-board" aria-busy={busy}><div className="board-heading"><div><h2>Message transactions <span className="count">{messages.length}</span></h2><p>Includes unmatched SMS and clearly labeled in-app messages.</p></div><span className="operations-board-label"><MessageSquareText size={14}/> 100 per page</span></div><div className="table-wrap"><table className="operations-sms-table responsive-records" role="table" aria-label="SMS transaction history"><thead><tr>{['Time','Trip / Driver','Phone / Channel','Direction','Message','Status'].map(s=><th key={s} scope="col">{s}</th>)}</tr></thead><tbody>{messages.map(m=><tr key={m.id}><td className="operations-timestamp" data-label="Time">{display(m.created_at)}</td><td data-label="Trip / driver"><strong className="trip-code">{m.trip_code||'Unmatched'}</strong><small>{m.driver_name||'Unknown driver'}</small></td><td data-label="Phone / channel">{m.phone||'In-app'}</td><td data-label="Direction"><span className={'operations-direction '+(m.direction==='Incoming'?'incoming':'outgoing')}>{m.direction==='Incoming'?<ArrowDownLeft size={13}/>:<ArrowUpRight size={13}/>} {m.direction}</span></td><td className="sms-history-body" data-label="Message">{m.body}</td><td data-label="Status"><span className={'operations-message-status'+(/fail|reject|unknown/i.test(m.status)?' needs-attention':'')}>{m.status}</span></td></tr>)}{!messages.length&&<TableState columns={6} loading={busy} error={error} icon={MessageSquareText} title={page===1?'No message transactions yet':'No messages on this page'} description={page===1?'Incoming SMS and messages sent through the app will appear here.':'Use Previous to return to earlier transactions.'}/>}</tbody></table></div><div className="operations-table-footer operations-pagination"><span>{messages.length?`${(page-1)*100+1}–${(page-1)*100+messages.length} transactions`:'0 transactions'} on this page</span><nav aria-label="Message history pagination"><button className="secondary" disabled={page===1||busy} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={14}/> Previous</button><span aria-current="page">Page {page}</span><button className="secondary" disabled={messages.length<100||busy} onClick={()=>setPage(p=>p+1)}>Next <ChevronRight size={14}/></button></nav></div></section>
+  <section className="board operations-board" aria-label="Trip conversations" aria-busy={busy}>
+   {conversations.length>0?<ul className="sms-history-list">
+    {conversations.map(trip=><li key={trip.trip_id??'unmatched'}>
+     <button type="button" className="sms-history-trip" aria-haspopup="dialog" onClick={()=>setSelected(trip)}>
+      <span className="chat-avatar"><MessageSquareText size={18}/></span>
+      <span className="sms-history-trip-details">
+       <strong className="trip-code">{conversationTitle(trip)}</strong>
+       {trip.pickup&&<span>{trip.pickup} → {trip.destination}</span>}
+       {trip.trip_id!==null&&trip.driver_name&&<span>{trip.driver_name}</span>}
+      </span>
+      <span className="sms-history-trip-meta">
+       <span>{trip.message_count} {Number(trip.message_count)===1?'message':'messages'}</span>
+       <time dateTime={trip.last_message_at.replace(' ','T')}>{display(trip.last_message_at)}</time>
+      </span>
+      <ChevronRight className="sms-history-chevron" size={17}/>
+     </button>
+    </li>)}
+   </ul>:<div className="operations-empty" role="status">
+    <span className="operations-empty-icon"><MessageSquareText size={24}/></span>
+    <strong>{busy?'Loading conversations…':error?'Conversations could not be loaded':'No conversations on this page'}</strong>
+   </div>}
+   {(page>1||data?.hasNext)&&<HistoryPagination label="Trip conversation list pagination" page={page} hasNext={data?.hasNext} busy={busy} onPageChange={setPage}/>}
+  </section>
+  {selected&&<SmsConversationCard api={api} trip={selected} onClose={()=>setSelected(null)}/>}
  </div>;
 }

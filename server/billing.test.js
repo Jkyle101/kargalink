@@ -72,6 +72,12 @@ test('billing workflow, role permissions, snapshots, and concurrent saves', {tim
   const sms=await request('/sms/history?page=1','GET',undefined,office);
   assert.equal(sms.status,200);
   assert.equal(sms.data.messages[0].body,'Shipment update');
+  const smsConversations=await request('/sms/history/conversations','GET',undefined,office);
+  assert.equal(smsConversations.status,200);
+  assert.deepEqual(smsConversations.data.conversations.map(group=>group.trip_id),[id]);
+  const smsConversation=await request('/sms/history?tripId='+id,'GET',undefined,office);
+  assert.equal(smsConversation.status,200);
+  assert.deepEqual(smsConversation.data.messages.map(message=>message.body),['Shipment update']);
   const reports=await request('/reports','GET',undefined,office);
   assert.equal(reports.status,200);
   assert.equal(reports.data.trips[0].id,id);
