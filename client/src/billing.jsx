@@ -141,13 +141,15 @@ export function BillingPage({api,user}){
    <div className="table-wrap">
     <table className="responsive-records" role="table" aria-label="Completed trips">
      <thead><tr><th scope="col">Trip</th><th scope="col">Route</th><th scope="col">Driver / Vehicle</th><th scope="col">Billing date</th><th scope="col">Invoice</th><th scope="col">Action</th></tr></thead>
-     <tbody>{pageTrips.map(trip=><tr key={trip.id}>
+     <tbody>{pageTrips.map(trip=><tr key={trip.id} onClick={event=>{
+      if(!busy&&!event.target.closest('button')) open(trip.id);
+     }}>
       <td data-label="Trip"><strong className="trip-code">{trip.code}</strong>{trip.is_sample===1&&<small>Sample transaction</small>}</td>
       <td data-label="Route"><span>{trip.pickup} → {trip.destination}</span></td>
-      <td data-label="Driver / vehicle">{trip.driver_name||'—'}<small>{trip.truck_plate||'—'}</small></td>
-      <td data-label="Billing date" className="billing-trip-date">{displayDate(trip.billing_created_at?.slice(0,10))}</td>
+      <td data-label="Driver / vehicle"><span>{trip.driver_name||'—'}</span><small>{trip.truck_plate||'—'}</small></td>
+      <td data-label="Billing date" className="billing-trip-date"><span>{displayDate(trip.billing_created_at?.slice(0,10))}</span></td>
       <td data-label="Invoice"><strong>{trip.invoice_number||'Ready for billing'}</strong></td>
-      <td data-label=""><button className="secondary" disabled={busy} onClick={()=>open(trip.id)}>{trip.invoice_id?'View invoice':'Prepare invoice'}</button></td>
+      <td data-label=""><button className="secondary" disabled={busy} aria-label={`${trip.invoice_id?'View':'Prepare'} invoice for ${trip.code}`} onClick={()=>open(trip.id)}>{trip.invoice_id?'View invoice':'Prepare invoice'}</button></td>
      </tr>)}</tbody>
     </table>
     {!pageTrips.length&&<div className="empty" role="status"><strong>{loading?'Loading…':hasFilters?'No trips match these filters':'No completed trips found'}</strong></div>}

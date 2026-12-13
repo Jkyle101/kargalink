@@ -8,3 +8,52 @@
 .sample-actions p{font-size:12px;line-height:1.5;color:#716582;margin-top:5px}
 .sample-invoice-banner{margin-bottom:12px;padding:8px 12px;border:1px solid #896c39;border-radius:5px;background:#fff5de;color:#61491d;font-size:12px;font-weight:bold;text-align:center}
 @media screen and (max-width:700px){.sample-actions .billing-actions{margin:0}.sample-actions button{flex:1 1 auto}}
+
+.completed-trips .board-heading{padding:15px 16px 12px}
+.completed-trips .billing-filters{
+ display:grid;
+ grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;
+ align-items:end;
+ gap:8px;
+ padding:0 16px 12px;
+}
+.completed-trips .billing-filters input,.completed-trips .billing-filters select{
+ height:34px;
+ min-width:0;
+ margin-top:4px;
+ padding:5px 8px;
+}
+.completed-trips .billing-filters button{min-height:34px;justify-content:center}
+.billing-date-error{grid-column:1/-1;color:#a9543b;font-size:12px}
+.completed-trips th,.completed-trips td{padding:8px 12px}
+.completed-trips td{white-space:normal;overflow-wrap:anywhere}
+.completed-trips .billing-trip-date{white-space:nowrap}
+.completed-trips tbody tr:has(button:disabled){cursor:default}
+.completed-trips tbody tr:focus-within{background:#fafcf9}
+.completed-trips td small{margin-top:2px}
+.completed-trips td button{padding:6px 9px;white-space:nowrap}
+.completed-trips .empty{padding:24px 16px}
+.completed-trips .billing-pagination{
+ align-items:center;
+ flex-wrap:wrap;
+ gap:8px 16px;
+ padding:8px 16px;
+ color:#665676;
+}
+.billing-pagination nav{display:flex;align-items:center;gap:8px}
+.completed-trips .billing-pagination span{display:inline}
+.completed-trips .billing-pagination button{padding:6px 9px}
+
+@media screen and (max-width:900px){
+ .completed-trips .billing-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .completed-trips .billing-filters button{justify-self:start}
+}
+@media screen and (max-width:700px){
+ .completed-trips .billing-trip-search{grid-column:1/-1}
+ .completed-trips .billing-filters input,.completed-trips .billing-filters select{height:44px}
+ .completed-trips .billing-filters button,.completed-trips .billing-pagination button{min-height:44px}
+ .completed-trips tbody tr{padding:8px 16px}
+ .completed-trips .responsive-records td[data-label]{padding:3px 0;white-space:normal}
+ .completed-trips .responsive-records td[data-label=""]{padding-top:6px}
+ .billing-pagination nav{margin-left:auto}
+}
