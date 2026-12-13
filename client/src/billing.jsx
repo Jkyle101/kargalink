@@ -6,6 +6,7 @@ import logo from './assets/ehncorlogo.png';
 import './billing.css';
 
 const money=cents=>new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(cents/100);
+const tripsPerPage=10;
 const localDate=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const displayDate=value=>value?new Date(value.length===10?value+'T00:00:00':value.replace(' ','T')).toLocaleString('en-PH',value.length===10?{year:'numeric',month:'long',day:'numeric'}:{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'—';
 const total=d=>{
@@ -40,9 +41,29 @@ export function OfficeApp({api,user,onLogout,Sidebar}){
 }
 export function BillingPage({api,user}){
  const [trips,setTrips]=useState([]),[selected,setSelected]=useState(null),[document,setDocument]=useState(null),[saved,setSaved]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[preview,setPreview]=useState(false),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
+ const [billingFrom,setBillingFrom]=useState(''),[billingTo,setBillingTo]=useState(''),[tripPage,setTripPage]=useState(1);
  const [sampleNotice,setSampleNotice]=useState('');
  const load=async()=>{try{setTrips((await api('/billing')).trips);setError('')}catch(e){setError(e.message)}finally{setLoading(false)}};
  useEffect(()=>{load()},[]);
+ const samples=trips.filter(trip=>trip.is_sample);
+ const regular=trips.filter(trip=>!trip.is_sample);
+ const groups={all:trips,ready:regular.filter(trip=>!trip.invoice_id),prepared:regular.filter(trip=>trip.invoice_id),samples};
+ const query=search.trim().toLowerCase();
+ const invalidDates=billingFrom&&billingTo&&billingFrom>billingTo;
+ const filtered=invalidDates?[]:groups[filter].filter(trip=>{
+  const billingDate=trip.billing_created_at?.slice(0,10);
+  if(billingFrom&&(!billingDate||billingDate<billingFrom)) return false;
+  if(billingTo&&(!billingDate||billingDate>billingTo)) return false;
+  return !query||[trip.code,trip.booking_number,trip.trip_ticket,trip.customer_name,trip.invoice_number,trip.driver_name,trip.truck_plate,trip.pickup,trip.destination].some(value=>value?.toLowerCase().includes(query));
+ });
+ const totalPages=Math.max(1,Math.ceil(filtered.length/tripsPerPage));
+ const currentPage=Math.min(tripPage,totalPages);
+ const pageStart=(currentPage-1)*tripsPerPage;
+ const pageTrips=filtered.slice(pageStart,pageStart+tripsPerPage);
+ useEffect(()=>{setTripPage(page=>Math.min(page,totalPages))},[totalPages]);
+ const updateFilter=(setter,value)=>{setter(value);setTripPage(1)};
+ const clearFilters=()=>{setSearch('');setFilter('all');setBillingFrom('');setBillingTo('');setTripPage(1)};
+ const hasFilters=search||filter!=='all'||billingFrom||billingTo;
  const open=async id=>{
   setBusy(true);setError('');
   try {
@@ -64,7 +85,7 @@ export function BillingPage({api,user}){
   setBusy(true);setError('');setSampleNotice('');
   try {
    const sample=await api('/billing/sample-transactions',{method:'POST'});
-   setFilter('samples');setSearch('');
+   clearFilters();setFilter('samples');
    await load();
    await open(sample.id);
   } catch(error){setError(error.message)}finally{setBusy(false)}
@@ -74,7 +95,7 @@ export function BillingPage({api,user}){
   setBusy(true);setError('');setSampleNotice('');
   try {
    const {removed}=await api('/billing/sample-transactions',{method:'DELETE'});
-   setFilter('all');
+   updateFilter(setFilter,'all');
    setSampleNotice(removed===1?'Removed 1 sample transaction.':'Removed '+removed+' sample transactions.');
    await load();
   } catch(error){setError(error.message)}finally{setBusy(false)}
@@ -95,11 +116,6 @@ export function BillingPage({api,user}){
     <section className="panel"><h2>Remarks and signatories</h2><label>Remarks<textarea required maxLength={2000} rows={4} value={document.remarks} onChange={e=>set('remarks',e.target.value)}/></label><div className="billing-fields">{[['preparedBy','Prepared by'],['checkedBy','Checked by'],['approvedBy','Approved by'],['receivedBy','Received by']].map(([k,l])=>field(k,l))}</div></section><div className="billing-actions"><button className="primary" disabled={busy}>{busy?'Saving…':'Save invoice'}</button></div>
    </form>}</div>;
  }
- const samples=trips.filter(trip=>trip.is_sample);
- const regular=trips.filter(trip=>!trip.is_sample);
- const groups={all:trips,ready:regular.filter(trip=>!trip.invoice_id),prepared:regular.filter(trip=>trip.invoice_id),samples};
- const query=search.trim().toLowerCase();
- const visible=groups[filter].filter(trip=>[trip.code,trip.booking_number,trip.trip_ticket,trip.customer_name,trip.invoice_number,trip.driver_name,trip.pickup,trip.destination].some(value=>value?.toLowerCase().includes(query)));
  return <>
   <div className="page-heading"><div><div className="eyebrow"><span/> BILLING WORKSPACE</div><h1>Billing & invoices</h1><p>Verified deliveries have billing records ready for invoice preparation.</p></div><button className="refresh" disabled={busy} onClick={load}><RefreshCw size={15}/> Refresh</button></div>
   {error&&<div className="alert error" role="alert">{error}</div>}
@@ -112,26 +128,38 @@ export function BillingPage({api,user}){
    </div>
   </section>}
   {!loading&&(!error||trips.length>0)&&<BillingStatistics trips={regular}/>}
-  <section className="board">
-   <div className="board-heading"><div><h2>Completed trips</h2><p>One invoice per delivered trip</p></div></div>
+  <section className="board completed-trips" aria-labelledby="completed-trips-heading" aria-busy={loading}>
+   <div className="board-heading"><h2 id="completed-trips-heading">Completed trips</h2></div>
    <div className="billing-filters">
-    <label>Show<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All completed trips</option><option value="ready">Ready for billing</option><option value="prepared">Invoice prepared</option><option value="samples">Sample transactions</option></select></label>
-    <label>Search<input placeholder="Trip, booking, ticket, customer, or invoice…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+    <label className="billing-trip-search">Search<input type="search" placeholder="Trip, customer, invoice, or vehicle" value={search} onChange={e=>updateFilter(setSearch,e.target.value)}/></label>
+    <label>Billing status<select value={filter} onChange={e=>updateFilter(setFilter,e.target.value)}><option value="all">All completed trips</option><option value="ready">Ready for billing</option><option value="prepared">Invoice prepared</option><option value="samples">Sample transactions</option></select></label>
+    <label>Billing date from<input type="date" value={billingFrom} onChange={e=>updateFilter(setBillingFrom,e.target.value)} aria-invalid={!!invalidDates} aria-describedby={invalidDates?'billing-date-error':undefined}/></label>
+    <label>Billing date to<input type="date" value={billingTo} onChange={e=>updateFilter(setBillingTo,e.target.value)} aria-invalid={!!invalidDates} aria-describedby={invalidDates?'billing-date-error':undefined}/></label>
+    <button type="button" className="secondary" disabled={!hasFilters} onClick={clearFilters}>Clear filters</button>
+    {invalidDates&&<p className="billing-date-error" id="billing-date-error" role="alert">The end date must be on or after the start date.</p>}
    </div>
    <div className="table-wrap">
     <table className="responsive-records" role="table" aria-label="Completed trips">
-     <thead><tr><th>Trip</th><th>Route</th><th>Driver / Vehicle</th><th>Billing status</th><th>Invoice</th><th/></tr></thead>
-     <tbody>{visible.map(trip=><tr key={trip.id}>
+     <thead><tr><th scope="col">Trip</th><th scope="col">Route</th><th scope="col">Driver / Vehicle</th><th scope="col">Billing date</th><th scope="col">Invoice</th><th scope="col">Action</th></tr></thead>
+     <tbody>{pageTrips.map(trip=><tr key={trip.id}>
       <td data-label="Trip"><strong className="trip-code">{trip.code}</strong>{trip.is_sample===1&&<small>Sample transaction</small>}</td>
-      <td data-label="Route"><strong>{trip.pickup}</strong><small>To {trip.destination}</small></td>
+      <td data-label="Route"><span>{trip.pickup} → {trip.destination}</span></td>
       <td data-label="Driver / vehicle">{trip.driver_name||'—'}<small>{trip.truck_plate||'—'}</small></td>
-      <td data-label="Billing status"><span className="badge delivered">{trip.invoice_id?'Invoice prepared':'Ready for billing'}</span></td>
-      <td data-label="Invoice">{trip.invoice_number||'—'}</td>
+      <td data-label="Billing date" className="billing-trip-date">{displayDate(trip.billing_created_at?.slice(0,10))}</td>
+      <td data-label="Invoice"><strong>{trip.invoice_number||'Ready for billing'}</strong></td>
       <td data-label=""><button className="secondary" disabled={busy} onClick={()=>open(trip.id)}>{trip.invoice_id?'View invoice':'Prepare invoice'}</button></td>
      </tr>)}</tbody>
     </table>
-    {!visible.length&&<div className="empty"><strong>{loading?'Loading…':filter==='samples'?'No matching samples':'No completed trips found'}</strong><p>{filter==='samples'?'Sample transactions appear here after an admin generates them.':'Trips appear here after dispatcher verification.'}</p></div>}
+    {!pageTrips.length&&<div className="empty" role="status"><strong>{loading?'Loading…':hasFilters?'No trips match these filters':'No completed trips found'}</strong></div>}
    </div>
+   {pageTrips.length>0&&<div className="table-footer billing-pagination">
+    <span role="status">{pageStart+1}–{pageStart+pageTrips.length} of {filtered.length} trips</span>
+    {totalPages>1&&<nav aria-label="Completed trips pagination">
+     <button type="button" className="secondary" disabled={currentPage===1} onClick={()=>setTripPage(currentPage-1)}>Previous</button>
+     <span>Page {currentPage} of {totalPages}</span>
+     <button type="button" className="secondary" disabled={currentPage===totalPages} onClick={()=>setTripPage(currentPage+1)}>Next</button>
+    </nav>}
+   </div>}
   </section>
  </>;
 }
