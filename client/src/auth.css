@@ -1,0 +1,194 @@
+.auth-entry {
+  --brand-purple: #1b0c49;
+  --brand-purple-hover: #35216b;
+  color: #1b113f;
+}
+
+.auth-shell {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(1040px, 100%);
+  min-height: 625px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 70px #1c0e4b16;
+  animation: rise-in .42s cubic-bezier(.2, .7, .2, 1) backwards;
+}
+
+.auth-story {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 38px 42px;
+  background:
+    linear-gradient(90deg, rgba(14, 9, 29, .9) 0%, rgba(14, 9, 29, .76) 55%, rgba(14, 9, 29, .48) 100%),
+    #1b0b4b url('./assets/EHNCOR Final bg.png') center / cover no-repeat;
+  color: #fff;
+}
+
+.auth-story > img {
+  width: 180px;
+  height: auto;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.story-copy {
+  position: relative;
+  z-index: 1;
+  margin: auto 0;
+  text-shadow: 0 2px 6px rgb(0 0 0 / .65);
+}
+
+.story-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.7px;
+}
+
+.story-label span {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #d6ff00;
+  animation: story-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes story-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 #bbdf0055; }
+  50% { box-shadow: 0 0 0 5px #bbdf0000; }
+}
+
+.story-copy h1 {
+  margin: 24px 0 18px;
+  font-size: 39px;
+  line-height: 1.2;
+  letter-spacing: -1.5px;
+}
+
+.story-copy h1 em {
+  color: #d6ff00;
+  font-style: normal;
+}
+
+.story-copy p {
+  max-width: 310px;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.story-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: .5px;
+}
+
+.auth-side {
+  display: flex;
+  flex-direction: column;
+  padding: 45px 62px 28px;
+}
+
+.auth-kicker {
+  color: #8b7eaa;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+}
+
+.auth-side .auth-form-wrap h2 {
+  color: #1b0b4b;
+}
+
+.auth-submit {
+  margin-top: 10px;
+  padding: 14px;
+}
+
+.auth-entry .primary {
+  box-shadow: 0 3px 8px #1b0c4920;
+}
+
+.auth-switch {
+  margin-top: 24px;
+  color: #9993a8;
+  text-align: center;
+  font-size: 12px;
+}
+
+.auth-switch button {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #4b3489;
+  font-weight: 700;
+}
+
+.auth-bottom {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 35px;
+  color: #b6aec5;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.auth-mobile-logo {
+  display: none;
+}
+
+.auth-logo {
+  display: block;
+  width: min(280px, 100%);
+  height: auto;
+  margin-bottom: 32px;
+}
+
+@media (max-width: 700px) {
+  .auth-entry {
+    padding: 0;
+    background: #fff;
+  }
+
+  .auth-shell {
+    display: block;
+    min-height: 100vh;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .auth-story {
+    display: none;
+  }
+
+  .auth-side {
+    min-height: 100vh;
+    padding: 35px 25px 25px;
+  }
+
+  .auth-mobile-logo {
+    display: block;
+    margin-bottom: 45px;
+  }
+
+  .auth-mobile-logo img {
+    width: 170px;
+    height: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .auth-logo {
+    width: min(225px, 100%);
+    margin-bottom: 24px;
+  }
+}
